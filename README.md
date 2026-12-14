@@ -123,6 +123,12 @@ Complete **EN/RU** translation for everything — including AI doctrines, lobby,
 
 ## 📦 Installation & Running
 
+**Option A — download a release (no Python needed):**
+grab the archive for your OS from [Releases](https://github.com/dimasbotyara/botyaraRTS/releases),
+unpack and run the executable. Linux / Windows (x86_64) / macOS (Apple Silicon).
+
+**Option B — run from source:**
+
 ```bash
 git clone https://github.com/dimasbotyara/botyaraRTS.git
 cd botyaraRTS
@@ -134,6 +140,11 @@ source .venv/bin/activate     # Linux/macOS
 pip install -r requirements.txt
 python main.py
 ```
+
+> ⚙️ Settings & saves live in the OS config folder, not in the project root:
+> `~/.config/botyaraRTS` (Linux) · `%APPDATA%\botyaraRTS` (Windows) ·
+> `~/Library/Application Support/botyaraRTS` (macOS).
+> Override with `BOTYARA_CONFIG_DIR` / `BOTYARA_DATA_DIR` env vars.
 
 ---
 
@@ -187,8 +198,13 @@ botyaraRTS/
 │   ├── branding/           # Banners & icon (SVG + PNG)
 │   ├── fonts/              # Roboto
 │   └── sounds/             # SFX + victory/defeat music
-└── data/settings.json      # Persisted user config
+├── tools/build.py          # PyInstaller build (standalone executable)
+└── .github/workflows/      # CI tests + tag-driven auto-releases
 ```
+
+User config (`settings.json`) is stored in the OS config folder
+(`~/.config/botyaraRTS` on Linux, `%APPDATA%\botyaraRTS` on Windows,
+`~/Library/Application Support/botyaraRTS` on macOS) — never in the repo.
 
 ---
 

@@ -1,0 +1,138 @@
+name: Release
+
+# Авто-релиз: push git-тега вида vX.Y.Z (например v0.1.0)
+#   git tag v0.1.0 && git push origin v0.1.0
+# Workflow: тесты -> сборка PyInstaller на 3 ОС -> GitHub Release с артефактами.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest tests/ -q
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: botyaraRTS-linux-x86_64
+          - os: windows-latest
+            asset: botyaraRTS-windows-x86_64
+          - os: macos-latest
+            asset: botyaraRTS-macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Build executable
+        run: python tools/build.py --onefile
+
+      - name: Smoke-test resources in bundle (Linux)
+        if: runner.os == 'Linux'
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+        run: ./dist/botyaraRTS --check-resources
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          mkdir -p release
+          if [ -f dist/botyaraRTS ]; then
+            cp dist/botyaraRTS release/
+          elif [ -f dist/botyaraRTS.exe ]; then
+            cp dist/botyaraRTS.exe release/
+          else
+            echo '::error::Исполняемый файл не найден в dist/'
+            ls -R dist || true
+            exit 1
+          fi
+          cd release
+          if command -v zip >/dev/null 2>&1; then
+            zip -r "../${{ matrix.asset }}.zip" .
+          else
+            python -c "import shutil; shutil.make_archive('../${{ matrix.asset }}', 'zip', '.')"
+          fi
+          cd ..
+          sha256sum "${{ matrix.asset }}.zip" > "${{ matrix.asset }}.zip.sha256" || \
+            shasum -a 256 "${{ matrix.asset }}.zip" > "${{ matrix.asset }}.zip.sha256"
+          ls -lh *.zip *.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: |
+            ${{ matrix.asset }}.zip
+            ${{ matrix.asset }}.zip.sha256
+          retention-days: 90
+
+  release:
+    name: GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: botyaraRTS ${{ github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/*.zip
+            artifacts/*.sha256
+          body: |
+            ## 🎮 botyaraRTS ${{ github.ref_name }}
+
+            Sci-Fi RTS на чистом Python + Pygame. Скачайте архив под свою ОС,
+            распакуйте и запустите — Python устанавливать не нужно.
+
+            | ОС | Архив |
+            |---|---|
+            | Linux (x86_64) | `botyaraRTS-linux-x86_64.zip` |
+            | Windows (x86_64) | `botyaraRTS-windows-x86_64.zip` |
+            | macOS (Apple Silicon) | `botyaraRTS-macos-arm64.zip` |
+
+            Контрольные суммы — в `.sha256` файлах рядом с архивами.
+
+            ⚙️ Настройки и сохранения хранятся в папке конфигов ОС
+            (`~/.config/botyaraRTS` на Linux, `%APPDATA%\botyaraRTS` на Windows,
+            `~/Library/Application Support/botyaraRTS` на macOS).
+
+            Полный список изменений — в [CHANGELOG.md](https://github.com/dimasbotyara/botyaraRTS/blob/main/CHANGELOG.md).

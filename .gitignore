@@ -217,7 +217,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# botyaraTD specific
+# botyaraRTS specific
 .venv/
 __pycache__/
 *.pyc
@@ -231,3 +231,15 @@ sounds/*.mp3
 sounds/*.ogg
 settings.json
 SOUNDS_GUIDE.txt
+
+# Legacy: конфиги раньше лежали в корне проекта (теперь — в папке ОС)
+data/
+saves/
+
+# PyInstaller build artifacts (см. tools/build.py)
+build/
+dist/
+*.spec
+release/
+*.zip
+*.sha256

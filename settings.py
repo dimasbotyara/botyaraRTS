@@ -5,6 +5,7 @@ botyaraRTS - settings.py
 import pygame
 import json
 import os
+import sys
 
 # === DISPLAY ===
 GAME_TITLE = "botyaraRTS"
@@ -167,10 +168,104 @@ WORKER_HARVEST_TIME = 2.0  # секунды
 WORKER_BUILD_SPEED = 1.0
 VISION_UPDATE_INTERVAL = 0.2  # секунды между обновлениями тумана
 
+# === VERSION ===
+# Единый источник версии. Релизный workflow сверяет её с git-тегом vX.Y.Z.
+__version__ = "0.1.0"
+GAME_VERSION = __version__
+
 # === PATHS ===
-DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
-ASSETS_DIR = os.path.join(os.path.dirname(__file__), 'assets')
-SAVE_DIR = os.path.join(os.path.dirname(__file__), 'saves')
+# Ресурсы (шрифты, звуки, иконки) лежат рядом с кодом и едут в сборку.
+# Конфиги и сохранения — в папке конфигов ОС, а не в корне проекта:
+#   Linux:   ~/.config/botyaraRTS/            (или $XDG_CONFIG_HOME)
+#   Windows: %APPDATA%\botyaraRTS\
+#   macOS:   ~/Library/Application Support/botyaraRTS/
+# Переопределение (для тестов и portable-запуска):
+#   BOTYARA_CONFIG_DIR, BOTYARA_DATA_DIR
+APP_NAME = "botyaraRTS"
+
+
+def _project_root():
+    """Корень исходников (рядом с этим файлом)."""
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def resource_path(*parts):
+    """Путь к ресурсу внутри сборки.
+
+    Работает и из исходников, и из PyInstaller onefile/one-dir,
+    где файлы лежат в sys._MEIPASS, а не рядом с .py.
+    """
+    base = getattr(sys, '_MEIPASS', None) or _project_root()
+    return os.path.join(base, *parts)
+
+
+def _config_dir():
+    """Папка конфигов ОС (settings.json)."""
+    override = os.environ.get('BOTYARA_CONFIG_DIR')
+    if override:
+        return override
+    try:
+        import platformdirs
+        return platformdirs.user_config_dir(APP_NAME)
+    except ImportError:
+        pass
+    # Fallback без зависимости platformdirs
+    if sys.platform.startswith('win'):
+        base = os.environ.get('APPDATA') or os.path.expanduser('~')
+        return os.path.join(base, APP_NAME)
+    if sys.platform == 'darwin':
+        return os.path.join(os.path.expanduser('~'),
+                            'Library', 'Application Support', APP_NAME)
+    base = os.environ.get('XDG_CONFIG_HOME') or \
+        os.path.join(os.path.expanduser('~'), '.config')
+    return os.path.join(base, APP_NAME)
+
+
+def _data_dir():
+    """Папка данных ОС (сейвы, кэши)."""
+    override = os.environ.get('BOTYARA_DATA_DIR')
+    if override:
+        return override
+    try:
+        import platformdirs
+        return platformdirs.user_data_dir(APP_NAME)
+    except ImportError:
+        pass
+    if sys.platform.startswith('win'):
+        base = os.environ.get('LOCALAPPDATA') or \
+            os.environ.get('APPDATA') or os.path.expanduser('~')
+        return os.path.join(base, APP_NAME)
+    if sys.platform == 'darwin':
+        return os.path.join(os.path.expanduser('~'),
+                            'Library', 'Application Support', APP_NAME)
+    base = os.environ.get('XDG_DATA_HOME') or \
+        os.path.join(os.path.expanduser('~'), '.local', 'share')
+    return os.path.join(base, APP_NAME)
+
+
+def _migrate_legacy_settings(new_path):
+    """Перенос settings.json из старого места (<проект>/data/) в папку ОС.
+
+    Старый файл не удаляем — он просто перестанет использоваться.
+    """
+    if os.path.exists(new_path):
+        return
+    legacy = os.path.join(_project_root(), 'data', 'settings.json')
+    if os.path.abspath(legacy) == os.path.abspath(new_path):
+        return
+    if os.path.exists(legacy):
+        try:
+            os.makedirs(os.path.dirname(new_path), exist_ok=True)
+            import shutil
+            shutil.copy2(legacy, new_path)
+        except OSError:
+            pass
+
+
+ASSETS_DIR = resource_path('assets')
+CONFIG_DIR = _config_dir()
+DATA_DIR = CONFIG_DIR  # settings.json живёт в папке конфигов ОС
+SAVE_DIR = os.path.join(_data_dir(), 'saves')
 
 # === DEFAULT KEYBINDINGS ===
 DEFAULT_KEYBINDINGS = {
@@ -198,7 +293,8 @@ class Settings:
     """Менеджер настроек с сохранением в JSON."""
 
     def __init__(self):
-        self.settings_file = os.path.join(DATA_DIR, 'settings.json')
+        self.settings_file = os.path.join(CONFIG_DIR, 'settings.json')
+        _migrate_legacy_settings(self.settings_file)
         self.defaults = {
             # Display
             'fullscreen': True,
@@ -271,7 +367,7 @@ class Settings:
                 pass
 
     def save(self):
-        os.makedirs(DATA_DIR, exist_ok=True)
+        os.makedirs(CONFIG_DIR, exist_ok=True)
         serializable = {}
         for key, val in self.values.items():
             if key == 'keybindings':

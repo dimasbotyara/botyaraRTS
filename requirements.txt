@@ -1,1 +1,4 @@
+# botyaraRTS — runtime-зависимости
+# Всё остальное — стандартная библиотека Python (os, sys, json, socket, ...).
 pygame>=2.6
+platformdirs>=4.0

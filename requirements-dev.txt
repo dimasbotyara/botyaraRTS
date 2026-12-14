@@ -1,2 +1,5 @@
+# botyaraRTS — dev-зависимости (тесты + сборка релизов)
+-r requirements.txt
 pytest>=8
 pytest-timeout>=2
+pyinstaller>=6.0
