@@ -10,6 +10,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from settings import *
+from settings import __version__, resource_path
 from core.game import Game
 
 
@@ -23,7 +24,7 @@ def get_display_info():
 def set_window_icon():
     """Иконка окна из assets/branding/icon.png."""
     try:
-        icon_path = os.path.join(ASSETS_DIR, 'branding', 'icon_512.png')
+        icon_path = resource_path('assets', 'branding', 'icon_512.png')
         if os.path.exists(icon_path):
             icon = pygame.image.load(icon_path)
             pygame.display.set_icon(
@@ -32,7 +33,60 @@ def set_window_icon():
         pass  # Иконка — не критична
 
 
+def check_resources():
+    """Проверка, что все ресурсы находятся (в исходниках и в frozen-сборке).
+
+    Используется CI перед публикацией артефакта релиза.
+    """
+    required = [
+        'assets/fonts/Roboto-Regular.ttf',
+        'assets/fonts/Roboto-Bold.ttf',
+        'assets/branding/icon_512.png',
+        'assets/branding/icon_64.png',
+        'assets/sounds/ui_click.wav',
+        'assets/sounds/music_victory.wav',
+    ]
+    ok = True
+    for rel in required:
+        path = resource_path(*rel.split('/'))
+        found = os.path.exists(path)
+        print(f'{"OK " if found else "MISS"} {rel} -> {path}')
+        ok = ok and found
+    sounds_dir = resource_path('assets', 'sounds')
+    n_sounds = len([f for f in os.listdir(sounds_dir)
+                    if f.endswith(('.wav', '.ogg'))]) if os.path.isdir(sounds_dir) else 0
+    print(f'sounds in bundle: {n_sounds}')
+    ok = ok and n_sounds > 0
+
+    # Реальная загрузка шрифта через pygame (проверяет и путь, и сам файл)
+    try:
+        pygame.font.init()
+        for name in ('Roboto-Regular.ttf', 'Roboto-Bold.ttf'):
+            font = pygame.font.Font(resource_path('assets', 'fonts', name), 16)
+            print(f'FONT OK {name} height={font.get_height()}')
+    except Exception as e:
+        print(f'FONT FAILED: {e}')
+        ok = False
+
+    # Реальная загрузка звука (SDL_AUDIODRIVER=dummy в CI)
+    try:
+        pygame.mixer.init()
+        snd = pygame.mixer.Sound(resource_path('assets', 'sounds', 'ui_click.wav'))
+        print(f'SOUND OK ui_click.wav length={snd.get_length():.2f}s')
+    except Exception as e:
+        print(f'SOUND FAILED: {e}')
+        ok = False
+
+    print(f'{GAME_TITLE} {__version__}: resources {"OK" if ok else "FAILED"}')
+    return 0 if ok else 1
+
+
 def main():
+    if '--version' in sys.argv or '-V' in sys.argv:
+        print(f'{GAME_TITLE} {__version__}')
+        return 0
+    if '--check-resources' in sys.argv:
+        return check_resources()
     pygame.init()
     pygame.mixer.init()
 
@@ -61,4 +115,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

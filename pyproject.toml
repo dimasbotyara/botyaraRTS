@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "botyaraRTS"
+version = "0.1.0"
+description = "A feature-rich Sci-Fi Real-Time Strategy game in pure Python + Pygame"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "dimasbotyara" }]
+dependencies = [
+    "pygame>=2.6",
+    "platformdirs>=4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2",
+    "pyinstaller>=6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/dimasbotyara/botyaraRTS"
+Repository = "https://github.com/dimasbotyara/botyaraRTS"
+
+[project.scripts]
+botyaraRTS = "main:main"
+
+[tool.setuptools]
+py-modules = ["main", "settings", "localization"]
+packages = [
+    "ai", "core", "entities", "entities.buildings",
+    "network", "rendering", "systems", "ui",
+]
+
+[tool.setuptools.package-data]
+"*" = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 120

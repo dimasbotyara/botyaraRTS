@@ -33,7 +33,14 @@ import os
 def create_font(size, bold=False):
     """Создать системный шрифт с поддержкой кириллицы."""
     font_name = 'Roboto-Bold.ttf' if bold else 'Roboto-Regular.ttf'
-    font_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'assets', 'fonts', font_name)
+    # ASSETS_DIR из settings учитывает PyInstaller (_MEIPASS);
+    # fallback — относительно этого файла (исходники).
+    try:
+        from settings import ASSETS_DIR
+        font_path = os.path.join(ASSETS_DIR, 'fonts', font_name)
+    except Exception:
+        font_path = os.path.join(os.path.dirname(os.path.dirname(__file__)),
+                                 'assets', 'fonts', font_name)
     try:
         return pygame.font.Font(font_path, size)
     except Exception:

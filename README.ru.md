@@ -123,6 +123,12 @@
 
 ## 📦 Установка и запуск
 
+**Вариант A — готовый релиз (Python не нужен):**
+скачайте архив под свою ОС из [Releases](https://github.com/dimasbotyara/botyaraRTS/releases),
+распакуйте и запустите исполняемый файл. Linux / Windows (x86_64) / macOS (Apple Silicon).
+
+**Вариант B — из исходников:**
+
 ```bash
 git clone https://github.com/dimasbotyara/botyaraRTS.git
 cd botyaraRTS
@@ -134,6 +140,11 @@ source .venv/bin/activate     # Linux/macOS
 pip install -r requirements.txt
 python main.py
 ```
+
+> ⚙️ Настройки и сохранения хранятся в папке конфигов ОС, а не в корне проекта:
+> `~/.config/botyaraRTS` (Linux) · `%APPDATA%\botyaraRTS` (Windows) ·
+> `~/Library/Application Support/botyaraRTS` (macOS).
+> Переопределение — переменными `BOTYARA_CONFIG_DIR` / `BOTYARA_DATA_DIR`.
 
 ---
 
@@ -187,8 +198,13 @@ botyaraRTS/
 │   ├── branding/           # Баннеры и иконка (SVG + PNG)
 │   ├── fonts/              # Roboto
 │   └── sounds/             # SFX + музыка победы/поражения
-└── data/settings.json      # Сохранённая конфигурация
+├── tools/build.py          # Сборка PyInstaller (standalone-исполняемый файл)
+└── .github/workflows/      # CI-тесты + авто-релизы по git-тегам
 ```
+
+Конфигурация (`settings.json`) хранится в папке конфигов ОС
+(`~/.config/botyaraRTS` на Linux, `%APPDATA%\botyaraRTS` на Windows,
+`~/Library/Application Support/botyaraRTS` на macOS) — никогда в репозитории.
 
 ---
 
