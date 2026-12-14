@@ -12,16 +12,26 @@ permissions:
 jobs:
   test:
     name: Test (Python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    # Python 3.9 недоступен в setup-python на ubuntu-26.04 (latest) —
+    # для 3.9 используем 22.04, где манифест python-versions его содержит.
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.10", "3.11", "3.12"]
+        include:
+          - python: "3.9"
+            os: ubuntu-22.04
+          - python: "3.10"
+            os: ubuntu-latest
+          - python: "3.11"
+            os: ubuntu-latest
+          - python: "3.12"
+            os: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up Python ${{ matrix.python }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           cache: pip
