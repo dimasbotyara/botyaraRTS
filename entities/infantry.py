@@ -83,13 +83,17 @@ class Trooper(Unit):
         self.build_time = 10
 
     def _perform_attack(self, target, game_state):
-        """Пассивка: Suppression — каждая 5-я пуля замедляет."""
+        """Пассивка: Suppression — каждая 5-я пуля замедляет на 1 сек."""
         super()._perform_attack(target, game_state)
-        if self.attack_count % 5 == 0 and hasattr(target, 'speed'):
-            original = getattr(target, '_original_speed', target.speed)
-            target._original_speed = original
-            target.speed = original * 0.85
-            # Сбросится через 1 секунду (упрощённо)
+        # attack_count — число прошлых выстрелов (инкремент — в _state_attack),
+        # поэтому этот выстрел «5-й» при (count + 1) % 5 == 0.
+        # Раньше срабатывало на 1-й пуле и навсегда (таймера сброса не было).
+        if (self.attack_count + 1) % 5 == 0 and hasattr(target, 'speed') \
+                and getattr(target, 'alive', False):
+            if not hasattr(target, '_slow_original_speed'):
+                target._slow_original_speed = target.speed
+            target.speed = target._slow_original_speed * 0.85
+            target.slow_timer = 1.0
 
 
 class Sniper(Unit):
@@ -119,6 +123,8 @@ class Sniper(Unit):
 
     def _perform_attack(self, target, game_state):
         """Пассивка: Execution — +50% урона если цель ниже 30% HP."""
+        if not self._can_attack(target):
+            return
         damage = self.attack_damage
         if target.hp / target.max_hp < 0.3:
             damage = int(damage * 1.5)
@@ -132,7 +138,8 @@ class Sniper(Unit):
 
         damage = self._apply_damage_modifiers(damage, target)
         target.take_damage(damage, self.damage_type, attacker=self)
-        self.attack_count += 1
+        # attack_count инкрементит только _state_attack (иначе выстрел
+        # считался дважды и пассивки/крит сбивались)
 
 
 class RocketSoldier(Unit):
@@ -190,15 +197,11 @@ class Medic(Unit):
 
     def update(self, dt, game_state):
         """Медик лечит вместо атаки."""
+        # super() уже выполнил FSM (MOVE/PURSUIT/...) — раньше здесь был
+        # второй вызов _state_move, и медик двигался вдвое быстрее всех
         super().update(dt, game_state)
         if not self.alive:
             return
-
-        # Обновляем FSM для движения
-        if self.state == 'MOVE':
-            self._state_move(dt, game_state)
-        elif self.state == 'IDLE':
-            pass
 
         # Аура лечения
         self._heal_nearby(dt, game_state)

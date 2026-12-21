@@ -30,7 +30,12 @@ def heuristic(x1, y1, x2, y2):
     return max(dx, dy) + 0.414 * min(dx, dy)
 
 
-def find_path(tilemap, start_tx, start_ty, end_tx, end_ty, max_iterations=5000):
+def find_path(tilemap, start_tx, start_ty, end_tx, end_ty, max_iterations=None):
+    # Лимит по умолчанию масштабируется с картой: на большой карте
+    # путь через весь мир мог упираться в старые 5000 итераций и
+    # юнит шёл напрямую сквозь стены (фолбэк в move_to_point).
+    if max_iterations is None:
+        max_iterations = max(5000, tilemap.width * tilemap.height // 2)
     """
     A* поиск пути от (start_tx, start_ty) до (end_tx, end_ty) по тайлам.
 
@@ -72,6 +77,14 @@ def find_path(tilemap, start_tx, start_ty, end_tx, end_ty, max_iterations=5000):
         iterations += 1
         current = heapq.heappop(open_heap)
         cx, cy = current.x, current.y
+
+        # Пропускаем устаревшие дубликаты кучи (при улучшении g мы пушим
+        # новый узел, старый остаётся в куче) и уже закрытые тайлы —
+        # иначе один тайл раскрывается многократно впустую.
+        if (cx, cy) in closed_set:
+            continue
+        if open_dict.get((cx, cy)) is not current:
+            continue
 
         if cx == end_tx and cy == end_ty:
             # Восстановить путь
@@ -184,7 +197,10 @@ def path_exists(tilemap, start_tx, start_ty, end_tx, end_ty):
     visited = set()
     queue = deque([(start_tx, start_ty)])
     visited.add((start_tx, start_ty))
-    max_iter = 10000
+    # BFS должен уметь обойти всю карту: старый лимит 10000 на карте
+    # 176x176 и больше всегда говорил «пути нет» даже на пустом поле,
+    # и генератор рубил лишние коридоры через всю карту.
+    max_iter = tilemap.width * tilemap.height
 
     while queue and max_iter > 0:
         max_iter -= 1

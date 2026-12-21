@@ -32,6 +32,12 @@ class PlayerState:
         self.active_upgrades = []  # до 3 штук
         self.upgrade_bonuses = {}  # {'worker_speed': 1.3, 'infantry_hp': 1.15, ...}
 
+        # Таймеры пассивных эффектов (каждый игрок — свои; раньше
+        # passive_income крутился от общего таймера GameState и при
+        # двух игроках с доходом платил вдвое чаще и не тому игроку)
+        self.passive_income_timer = 0.0
+        self.spy_timer = 0.0
+
         # Исследования
         self.research = {
             'infantry_attack': 0,  # +1/+2/+3
@@ -73,17 +79,38 @@ class PlayerState:
     def recalculate_supply(self, buildings):
         """Пересчитать лимит населения от зданий."""
         total = 0
+        # Улучшение Bulk Purchase: склады дают +50% (бонус раньше нигде
+        # не читался, карточка была пустой)
+        supply_bonus = self.get_upgrade_bonus('supply_bonus', 1.0)
         for building in buildings:
             if building.player_id == self.player_id and building.is_completed and building.alive:
-                total += building.supply_provided
+                provided = building.supply_provided
+                if getattr(building, 'name', '') == 'Supply Depot' \
+                        and supply_bonus != 1.0:
+                    provided = int(provided * supply_bonus)
+                total += provided
         self.max_supply = min(total, self.supply_cap)
 
-    def recalculate_current_supply(self, units):
-        """Пересчитать текущее использование supply."""
+    def recalculate_current_supply(self, units, buildings=None):
+        """Пересчитать текущее использование supply.
+
+        Учитывает не только живых юнитов, но и юнитов в очередях
+        производства: раньше пересчёт раз в тик стирал ручной инкремент
+        из queue_unit, и лимит можно было обойти очередями.
+        """
         total = 0
         for unit in units:
             if unit.player_id == self.player_id and unit.alive:
                 total += unit.supply_cost
+        if buildings:
+            for building in buildings:
+                if building.player_id != self.player_id or not building.alive:
+                    continue
+                for item in getattr(building, 'production_queue', []):
+                    if isinstance(item, dict):
+                        total += item.get('supply_cost', 0)
+                    else:  # легаси-кортеж (unit_class, build_time, elapsed)
+                        total += item[0](0, 0).supply_cost
         self.current_supply = total
 
     def get_upgrade_bonus(self, key, default=1.0):

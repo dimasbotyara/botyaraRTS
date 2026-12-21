@@ -196,7 +196,10 @@ class Worker(Unit):
             target_x = tx * TILE_SIZE + TILE_SIZE // 2
             target_y = ty * TILE_SIZE + TILE_SIZE // 2
 
-            arrived = self._move_towards(target_x, target_y, dt * speed_mult)
+            # Идём по A* (раньше рабочий шёл по прямой сквозь стены,
+            # воду и чужие базы к любому месторождению)
+            arrived = self._move_along_path(
+                target_x, target_y, dt * speed_mult, game_state.tilemap)
             if arrived:
                 # Определяем тип ресурса
                 tile = game_state.tilemap.get_tile(tx, ty)
@@ -226,9 +229,14 @@ class Worker(Unit):
                 self.stop_work()
                 return
 
-            arrived = self._move_towards(
-                self.return_target[0], self.return_target[1], dt * speed_mult
-            )
+            arrived = self._move_along_path(
+                self.return_target[0], self.return_target[1],
+                dt * speed_mult, game_state.tilemap)
+            # Центр здания занят его же тайлами (blocked) — сдаём,
+            # как только рабочий подошёл вплотную к зданию
+            if not arrived and self.distance_to_point(
+                    self.return_target[0], self.return_target[1]) < TILE_SIZE * 3:
+                arrived = True
             if arrived:
                 # Сдаём ресурсы
                 if hasattr(game_state, 'players'):
@@ -237,7 +245,9 @@ class Worker(Unit):
                         if self.carrying_resource == 'titan':
                             player.add_titan(self.carrying_amount)
                         elif self.carrying_resource == 'plasma':
-                            player.add_plasma(self.carrying_amount)
+                            # Улучшение Deep Drilling: +20% плазмы за рейс
+                            bonus = player.get_upgrade_bonus('plasma_harvest', 1.0)
+                            player.add_plasma(int(self.carrying_amount * bonus))
 
                 self.carrying_amount = 0
                 self.carrying_resource = None
@@ -263,9 +273,9 @@ class Worker(Unit):
                 self.stop_work()
                 return
 
-            arrived = self._move_towards(
-                self.build_target.x, self.build_target.y, dt * speed_mult
-            )
+            arrived = self._move_along_path(
+                self.build_target.x, self.build_target.y,
+                dt * speed_mult, game_state.tilemap)
             if arrived or self.distance_to(self.build_target) < TILE_SIZE * 2:
                 self.building_state = 'BUILDING'
 
@@ -273,9 +283,18 @@ class Worker(Unit):
             if not self.build_target or not self.build_target.alive:
                 self.stop_work()
                 return
+            if self.build_target.is_completed:
+                self.stop_work()
+                return
 
             if hasattr(self.build_target, 'construction_progress'):
-                self.build_target.construction_progress += dt * self.build_speed * speed_mult
+                # Улучшение Industrialization: стройка быстрее на 30%
+                bonus = 1.0
+                player = getattr(game_state, 'players', {}).get(self.player_id)
+                if player is not None:
+                    bonus = player.get_upgrade_bonus('worker_build_speed', 1.0)
+                self.build_target.construction_progress += (
+                    dt * self.build_speed * speed_mult * bonus)
                 if self.build_target.construction_progress >= self.build_target.build_time:
                     self.build_target.complete_construction()
                     self.stop_work()

@@ -37,6 +37,15 @@ def place_building_at(game_state, player_id, building_class, tile_x, tile_y,
            by < oy + other.height and by + bw > oy:
             return None
 
+    # И нельзя строить поверх живых юнитов (рабочий, начавший стройку,
+    # отойдёт сам в BUILDING-фазе — это проверяют юнит-тесты/поведение)
+    for other in game_state.units:
+        if not other.alive or other.is_flying:
+            continue
+        if bx < other.x + 8 and bx + bw > other.x - 8 and \
+           by < other.y + 8 and by + bw > other.y - 8:
+            return None
+
     # Бонус от улучшения
     cost_mult = player.get_upgrade_bonus('building_cost', 1.0)
     titan_cost = int(temp.cost_titan * cost_mult)

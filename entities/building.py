@@ -31,9 +31,18 @@ class Building(Entity):
         # Supply (лимит населения)
         self.supply_provided = 0
 
-        # Производство юнитов
+        # Таймер Plasma Extractor (пассивная добыча у гейзера)
+        self._extractor_timer = 0.0
+        # Щит от Absolute Shield уже применён (для чистого снятия бонуса)
+        self._abs_shield_applied = False
+
+        # Производство юнитов. Очередь — словари с оплаченной ценой:
+        # {'unit_class', 'build_time', 'elapsed', 'titan_cost',
+        #  'plasma_cost', 'supply_cost'} — чтобы отмена возвращала именно
+        # заплаченное (со скидкой Air Supremacy), а пересчёт supply
+        # видел занятый лимит сразу, без создания временных юнитов.
         self.can_produce = False
-        self.production_queue = []  # [(unit_class, build_time, elapsed_time), ...]
+        self.production_queue = []
         self.rally_point = None  # (world_x, world_y)
         self.max_queue = 5
 
@@ -57,14 +66,71 @@ class Building(Entity):
         # Категория (для UI)
         self.category = 'economy'  # economy, production, research, defense
 
+    def die(self, killer=None):
+        """Смерть здания: статистика (в Entity) + Kamikaze Drones."""
+        super().die(killer)
+        gs = getattr(self, '_last_game_state', None)
+        if gs is None or not hasattr(gs, 'players') \
+                or not hasattr(gs, 'add_entity'):
+            return
+        player = gs.players.get(self.player_id)
+        if player is not None and player.upgrade_bonuses.get('kamikaze_drones'):
+            from entities.aircraft import ScoutDrone
+            for i in range(3):
+                drone = ScoutDrone(self.x + (i - 1) * TILE_SIZE,
+                                   self.y + (i - 1) * TILE_SIZE,
+                                   self.player_id)
+                gs.add_entity(drone)
+
     def update(self, dt, game_state):
         """Обновление здания."""
+        # Absolute Shield применяем ДО регена щита в Entity.update
+        if self.name in ('Headquarters', 'Turret'):
+            player = getattr(game_state, 'players', {}).get(self.player_id)
+            has_abs = player is not None and bool(
+                player.upgrade_bonuses.get('absolute_shield'))
+            if has_abs:
+                self.max_shield = 1000
+                self.shield_regen = max(self.shield_regen, 1000.0 / 60.0)
+                self._abs_shield_applied = True
+            elif self._abs_shield_applied:
+                self.max_shield = 0
+                self.shield = 0
+                self.shield_regen = 0.0
+                self._abs_shield_applied = False
+
         super().update(dt, game_state)
         if not self.alive:
             return
 
         if not self.is_completed:
             return
+
+        # Shield Generator: поле 192px даёт союзникам рядом щит до 100
+        # (раньше щит был только у самого генератора, радиус не работал)
+        if self.name == 'Shield Generator' and hasattr(game_state, 'spatial_hash'):
+            for e in game_state.spatial_hash.query_radius(
+                    self.x, self.y, getattr(self, 'shield_radius', 192)):
+                if e is self or not e.alive or e.player_id != self.player_id:
+                    continue
+                if e.shield < 100:
+                    e.shield = min(100, e.shield + 10 * dt)
+                    if e.max_shield < e.shield:
+                        e.max_shield = e.shield
+
+        # Plasma Extractor: пассивная плазма, если стоит у гейзера
+        if self.name == 'Plasma Extractor':
+            self._extractor_timer += dt
+            if self._extractor_timer >= 10.0:
+                self._extractor_timer = 0.0
+                tm = getattr(game_state, 'tilemap', None)
+                player = getattr(game_state, 'players', {}).get(self.player_id)
+                if tm is not None and player is not None:
+                    btx, bty = tm.world_to_tile(self.x, self.y)
+                    near = any((gx - btx) ** 2 + (gy - bty) ** 2 <= 16
+                               for gx, gy in tm.plasma_geysers)
+                    if near:
+                        player.add_plasma(8)
 
         # Обновляем очередь производства
         if self.production_queue:
@@ -79,13 +145,32 @@ class Building(Entity):
         if not self.production_queue:
             return
 
-        unit_class, build_time, elapsed = self.production_queue[0]
-        elapsed += dt
-        self.production_queue[0] = (unit_class, build_time, elapsed)
+        item = self.production_queue[0]
+        if isinstance(item, dict):
+            unit_class, build_time = item['unit_class'], item['build_time']
+            elapsed = item['elapsed']
+        else:  # легаси-кортеж
+            unit_class, build_time, elapsed = item
+
+        # Улучшение Mobilization: казармы работают быстрее
+        mult = 1.0
+        player = getattr(game_state, 'players', {}).get(self.player_id)
+        if player is not None and self.name == 'Barracks':
+            mult = player.get_upgrade_bonus('barracks_speed', 1.0)
+        elapsed += dt * mult
+        if isinstance(item, dict):
+            item['elapsed'] = elapsed
+        else:
+            self.production_queue[0] = (unit_class, build_time, elapsed)
 
         if elapsed >= build_time:
-            # Создаём юнит
             self._spawn_unit(unit_class, game_state)
+            # Улучшение Cloning: шанс второго юнита бесплатно
+            clone_chance = player.upgrade_bonuses.get('clone_chance') \
+                if player is not None else None
+            rng = getattr(game_state, 'rng', None)
+            if clone_chance and rng is not None and rng.random() < clone_chance:
+                self._spawn_unit(unit_class, game_state)
             self.production_queue.pop(0)
 
     def _spawn_unit(self, unit_class, game_state):
@@ -95,6 +180,27 @@ class Building(Entity):
         spawn_y = self.y
 
         unit = unit_class(spawn_x, spawn_y, self.player_id)
+
+        # Улучшения владельца применяются к вновь произведённым юнитам
+        player = getattr(game_state, 'players', {}).get(self.player_id)
+        if player is not None:
+            if unit.unit_type == 'infantry':
+                unit.speed = unit.speed * player.get_upgrade_bonus(
+                    'infantry_speed', 1.0)
+                hp_mult = player.get_upgrade_bonus('infantry_hp', 1.0)
+                if hp_mult != 1.0:
+                    unit.max_hp = int(unit.max_hp * hp_mult)
+                    unit.hp = unit.max_hp
+            elif unit.unit_type == 'vehicle':
+                unit.attack_range = int(unit.attack_range * player.get_upgrade_bonus(
+                    'vehicle_range', 1.0))
+            if getattr(unit, 'is_flying', False):
+                unit.speed = unit.speed * player.get_upgrade_bonus(
+                    'air_speed', 1.0)
+            overclock = player.upgrade_bonuses.get('overclock_speed')
+            if overclock and getattr(unit, 'attack_cooldown', 0) > 0:
+                unit.attack_cooldown = unit.attack_cooldown / overclock
+            player.units_produced += 1
 
         if hasattr(game_state, 'add_entity'):
             game_state.add_entity(unit)
@@ -151,17 +257,34 @@ class Building(Entity):
             return False
 
         temp_unit = unit_class(0, 0)
-        if player.titan < temp_unit.cost_titan or player.plasma < temp_unit.cost_plasma:
+        titan_cost = temp_unit.cost_titan
+        plasma_cost = temp_unit.cost_plasma
+        # Улучшение Air Supremacy: авиация дешевле (и отмена вернёт
+        # именно заплаченное — цена лежит в записи очереди)
+        if getattr(temp_unit, 'is_flying', False):
+            air_mult = player.upgrade_bonuses.get('air_cost')
+            if air_mult:
+                titan_cost = int(titan_cost * air_mult)
+                plasma_cost = int(plasma_cost * air_mult)
+
+        if player.titan < titan_cost or player.plasma < plasma_cost:
             return False
         if player.current_supply + temp_unit.supply_cost > player.max_supply:
             return False
 
         # Списываем ресурсы
-        player.titan -= temp_unit.cost_titan
-        player.plasma -= temp_unit.cost_plasma
+        player.titan -= titan_cost
+        player.plasma -= plasma_cost
         player.current_supply += temp_unit.supply_cost
 
-        self.production_queue.append((unit_class, temp_unit.build_time, 0))
+        self.production_queue.append({
+            'unit_class': unit_class,
+            'build_time': temp_unit.build_time,
+            'elapsed': 0,
+            'titan_cost': titan_cost,
+            'plasma_cost': plasma_cost,
+            'supply_cost': temp_unit.supply_cost,
+        })
         return True
 
     def cancel_production(self, index=None, game_state=None):
@@ -171,15 +294,21 @@ class Building(Entity):
 
         idx = index if index is not None else len(self.production_queue) - 1
         if 0 <= idx < len(self.production_queue):
-            unit_class, build_time, elapsed = self.production_queue.pop(idx)
+            item = self.production_queue.pop(idx)
             if game_state is not None:
                 player = game_state.players.get(self.player_id)
                 if player:
-                    temp = unit_class(0, 0)
-                    player.titan += temp.cost_titan
-                    player.plasma += temp.cost_plasma
+                    if isinstance(item, dict):
+                        player.titan += item.get('titan_cost', 0)
+                        player.plasma += item.get('plasma_cost', 0)
+                        supply_cost = item.get('supply_cost', 0)
+                    else:  # легаси-кортеж
+                        temp = item[0](0, 0)
+                        player.titan += temp.cost_titan
+                        player.plasma += temp.cost_plasma
+                        supply_cost = temp.supply_cost
                     player.current_supply = max(
-                        0, player.current_supply - temp.supply_cost)
+                        0, player.current_supply - supply_cost)
 
     def complete_construction(self):
         """Завершить строительство."""
@@ -266,7 +395,11 @@ class Building(Entity):
         pygame.draw.rect(surface, (30, 30, 60), (bar_x, bar_y, bar_width, bar_height))
 
         # Прогресс
-        unit_class, build_time, elapsed = self.production_queue[0]
+        _item = self.production_queue[0]
+        if isinstance(_item, dict):
+            build_time, elapsed = _item['build_time'], _item['elapsed']
+        else:
+            _cls, build_time, elapsed = _item
         progress = elapsed / build_time if build_time > 0 else 0
         prog_width = int(bar_width * progress)
         if prog_width > 0:

@@ -3,6 +3,7 @@ botyaraRTS - settings.py
 Все константы, цвета и настройки по умолчанию.
 """
 import pygame
+import copy
 import json
 import os
 import sys
@@ -305,6 +306,7 @@ class Settings:
 
             # Camera & Sensitivities
             'edge_scrolling': True,
+            'lock_mouse': False,  # переключатель есть в UI настроек
             'camera_speed': CAMERA_SPEED,
             'camera_keyboard_speed': 1.0,  # Чувствительность стрелок клавиатуры
             'camera_edge_speed': 1.0,      # Чувствительность скролла краем экрана (Edge scroll)
@@ -352,7 +354,9 @@ class Settings:
             'decal_lifetime': 30,
             'double_click_speed': 0.3,
         }
-        self.values = self.defaults.copy()
+        # Deepcopy: вложенный dict keybindings иначе разделяется
+        # с defaults, и правка бинда портила дефолты до reset()
+        self.values = copy.deepcopy(self.defaults)
         self.load()
 
     def load(self):
@@ -362,7 +366,14 @@ class Settings:
                     saved = json.load(f)
                     for key, val in saved.items():
                         if key in self.defaults:
-                            self.values[key] = val
+                            if key == 'keybindings' and isinstance(val, dict):
+                                # Дополняем недостающие бинды дефолтами,
+                                # а не теряем их при старом файле настроек
+                                merged = dict(self.defaults[key])
+                                merged.update(val)
+                                self.values[key] = merged
+                            else:
+                                self.values[key] = val
             except (json.JSONDecodeError, IOError):
                 pass
 
@@ -384,7 +395,7 @@ class Settings:
         self.values[key] = value
 
     def reset(self):
-        self.values = self.defaults.copy()
+        self.values = copy.deepcopy(self.defaults)
 
 
 # Глобальный экземпляр

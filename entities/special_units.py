@@ -214,6 +214,8 @@ class SuperUnit(Unit):
 
     def _perform_attack(self, target, game_state):
         """Массированный AoE удар."""
+        if not self._can_attack(target):
+            return
         if hasattr(game_state, 'spatial_hash'):
             nearby = game_state.spatial_hash.query_radius(
                 target.x, target.y, self.aoe_radius
@@ -224,6 +226,6 @@ class SuperUnit(Unit):
                 damage = self._apply_damage_modifiers(self.attack_damage, entity)
                 entity.take_damage(damage, self.damage_type, attacker=self)
 
-        self.attack_count += 1
+        # attack_count инкрементит только _state_attack
         if hasattr(game_state, 'camera'):
             game_state.camera.shake(10, 0.5)
