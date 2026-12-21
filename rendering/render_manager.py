@@ -3,6 +3,7 @@ botyaraRTS - rendering/render_manager.py
 Менеджер рендеринга — связывает все рендеры и выбирает нужный для каждой сущности.
 """
 import pygame
+from settings import PLAYER_COLORS
 from rendering.terrain_renderer import TerrainRenderer
 from rendering.infantry_renderer import InfantryRenderer
 from rendering.vehicle_renderer import VehicleRenderer

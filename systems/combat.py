@@ -97,7 +97,9 @@ class Mine:
                 self.x, self.y, self.trigger_radius
             )
             for entity in nearby:
-                if entity.alive and entity.player_id != self.owner_id and entity.is_unit:
+                # Летающие юниты мины не триггерят (мина — наземная)
+                if entity.alive and entity.player_id != self.owner_id \
+                        and entity.is_unit and not entity.is_flying:
                     self.explode(game_state)
                     return
 
@@ -109,7 +111,10 @@ class Mine:
                 self.x, self.y, self.explosion_radius
             )
             for entity in nearby:
-                if entity.alive and entity.player_id != self.owner_id:
+                # Взрыв наземный — в воздух не достаёт (как прочие
+                # наземные AoE; по авиации бьют только с can_attack_air)
+                if entity.alive and entity.player_id != self.owner_id \
+                        and not entity.is_flying:
                     entity.take_damage(self.damage, 'explosive')
 
         if hasattr(game_state, 'camera'):
@@ -169,7 +174,8 @@ class DelayedEffect:
         if hasattr(game_state, 'spatial_hash'):
             nearby = game_state.spatial_hash.query_radius(self.x, self.y, self.radius)
             for entity in nearby:
-                if entity.alive and entity.player_id != self.owner_id:
+                if entity.alive and entity.player_id != self.owner_id \
+                        and not entity.is_flying:
                     entity.take_damage(self.damage, self.damage_type)
 
         if hasattr(game_state, 'camera'):

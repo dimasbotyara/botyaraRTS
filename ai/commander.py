@@ -114,7 +114,7 @@ class ArmyManager:
         for b in my_buildings:
             threat = gs.spatial_hash.query_nearest(
                 b.x, b.y, radius,
-                filter_fn=lambda e: e.alive and e.is_enemy(b) and not e.is_building
+                filter_fn=lambda e, _b=b: e.alive and e.is_enemy(_b) and not e.is_building
             )
             if threat:
                 return threat

@@ -92,11 +92,13 @@ class Tank(Unit):
 
     def _perform_attack(self, target, game_state):
         """AoE атака."""
+        if not self._can_attack(target):
+            return
         damage = self._apply_damage_modifiers(self.attack_damage, target)
         target.take_damage(damage, self.damage_type, attacker=self)
-        self.attack_count += 1
+        # attack_count инкрементит только _state_attack
 
-        # AoE — бьём всех рядом с целью
+        # AoE — бьём врагов рядом с целью (раньше задевало и своих)
         if hasattr(game_state, 'spatial_hash'):
             nearby = game_state.spatial_hash.query_radius(
                 target.x, target.y, self.aoe_radius
@@ -104,7 +106,7 @@ class Tank(Unit):
             for entity in nearby:
                 if entity.id == target.id or entity.id == self.id:
                     continue
-                if entity.is_flying:
+                if entity.is_flying or entity.player_id == self.player_id:
                     continue
                 aoe_damage = damage // 2
                 entity.take_damage(aoe_damage, self.damage_type, attacker=self)
@@ -152,6 +154,8 @@ class Flamethrower(Unit):
 
     def _perform_attack(self, target, game_state):
         """AoE огнём + дожигание."""
+        if not self._can_attack(target):
+            return
         if hasattr(game_state, 'spatial_hash'):
             nearby = game_state.spatial_hash.query_radius(
                 target.x, target.y, self.aoe_radius
@@ -164,11 +168,14 @@ class Flamethrower(Unit):
                 damage = self._apply_damage_modifiers(self.attack_damage, entity)
                 entity.take_damage(damage, self.damage_type, attacker=self)
 
-                # Afterburn — ставим DoT
-                if hasattr(entity, 'burn_timer'):
+                # Afterburn — ставим DoT. Раньше стоял
+                # `if hasattr(entity, 'burn_timer')` — атрибута не было
+                # ни у одной сущности, и дожигание никогда не работало.
+                # Тикает теперь в Unit.update.
+                if entity.alive and hasattr(entity, 'burn_timer'):
                     entity.burn_timer = 3.0
                     entity.burn_dps = 4
-        self.attack_count += 1
+        # attack_count инкрементит только _state_attack
 
 
 class SiegeTank(Unit):
@@ -239,9 +246,21 @@ class SiegeTank(Unit):
 
     def _perform_attack(self, target, game_state):
         """В осаде — AoE + стан."""
+        if not self._can_attack(target):
+            return
         damage = self._apply_damage_modifiers(self.attack_damage, target)
         target.take_damage(damage, self.damage_type, attacker=self)
-        self.attack_count += 1
+        # attack_count инкрементит только _state_attack
+
+        # Улучшение Nuclear Protocol: каждый 10-й выстрел в осаде —
+        # мини-ядерный взрыв по площади (бонус раньше нигде не читался)
+        if self.siege_mode and hasattr(game_state, 'add_delayed_effect') \
+                and hasattr(game_state, 'players'):
+            owner = game_state.players.get(self.player_id)
+            if owner is not None and owner.upgrade_bonuses.get('nuke_protocol') \
+                    and self.attack_count % 10 == 9:
+                game_state.add_delayed_effect(
+                    0.8, target.x, target.y, 96, 150, 'siege', self.player_id)
 
         if self.siege_mode and hasattr(game_state, 'spatial_hash'):
             nearby = game_state.spatial_hash.query_radius(
@@ -249,6 +268,10 @@ class SiegeTank(Unit):
             )
             for entity in nearby:
                 if entity.id == target.id or entity.id == self.id:
+                    continue
+                # Осадный сплеш не бьёт своих и не достаёт до авиации
+                # (can_attack_air у танка False)
+                if entity.is_flying or entity.player_id == self.player_id:
                     continue
                 aoe_damage = damage // 2
                 entity.take_damage(aoe_damage, self.damage_type, attacker=self)

@@ -296,13 +296,33 @@ class SelectionSystem:
 
     def _find_entity_at(self, world_x, world_y, game_state):
         """Найти объект в точке."""
-        if hasattr(game_state, 'spatial_hash'):
-            nearest = game_state.spatial_hash.query_nearest(
-                world_x, world_y, TILE_SIZE * 2
-            )
-            if nearest and nearest.distance_to_point(world_x, world_y) < nearest.radius + 8:
-                return nearest
-        return None
+        if not hasattr(game_state, 'spatial_hash'):
+            return None
+
+        # Кандидаты в радиусе: клик по углу большого здания (HQ 3×3 тайла)
+        # находится дальше radius+8 от его центра (~67px против 56px) —
+        # раньше такие клики просто не выделяли здание.
+        candidates = game_state.spatial_hash.query_radius(
+            world_x, world_y, TILE_SIZE * 3)
+        best = None
+        best_dist = None
+        for entity in candidates:
+            if not entity.alive:
+                continue
+            if getattr(entity, 'is_building', False):
+                # Попадание по прямоугольному футпринту (+8px запас)
+                x0 = entity.x - entity.width // 2 - 8
+                y0 = entity.y - entity.height // 2 - 8
+                if x0 <= world_x <= x0 + entity.width + 16 and \
+                        y0 <= world_y <= y0 + entity.height + 16:
+                    dist = entity.distance_to_point(world_x, world_y)
+                    if best_dist is None or dist < best_dist:
+                        best, best_dist = entity, dist
+            elif entity.distance_to_point(world_x, world_y) < entity.radius + 8:
+                dist = entity.distance_to_point(world_x, world_y)
+                if best_dist is None or dist < best_dist:
+                    best, best_dist = entity, dist
+        return best
 
     def _select_single(self, entity):
         """Выделить один объект."""

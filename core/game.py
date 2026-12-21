@@ -112,6 +112,13 @@ class GameState:
         self.buildings = []
         self.dead_entities = []
 
+        # Последовательные детерминированные ID сущностей. Раньше ID
+        # брались из глобального счётчика в Entity.__init__, поэтому
+        # временные probe-объекты (HUD, команды, превью) «съедали» ID
+        # и рассинхронизировали lockstep. Теперь ID выдаёт только
+        # GameState при добавлении сущности в мир.
+        self._next_entity_id = 1
+
         # Сетевая сессия (HostSession/RemoteSession) или None в одиночке
         self.net_session = None
 
@@ -164,16 +171,55 @@ class GameState:
         issue_command(self, cmd)
 
     def add_entity(self, entity):
+        # Детерминированный ID + обратный мост к состоянию мира
+        # (нужен Entity/Unit-хукам: статистика, бонусы улучшений, время)
+        if getattr(entity, 'id', 0) == 0:
+            entity.id = self._next_entity_id
+            self._next_entity_id += 1
+        entity._last_game_state = self
+
         if entity.is_building:
             self.buildings.append(entity)
+            self._register_building_tiles(entity)
         elif entity.is_unit:
             self.units.append(entity)
         self.spatial_hash.insert(entity)
 
+    def _register_building_tiles(self, building):
+        """Тайлы здания становятся непроходимыми (A* их обходит)."""
+        blocked = getattr(self.tilemap, 'blocked_tiles', None)
+        if blocked is None:
+            return
+        tiles = self._building_footprint_tiles(building)
+        building._blocked_tiles = tiles
+        for tile in tiles:
+            blocked.add(tile)
+
+    def _unregister_building_tiles(self, building):
+        blocked = getattr(self.tilemap, 'blocked_tiles', None)
+        if blocked is None:
+            return
+        for tile in getattr(building, '_blocked_tiles', []):
+            blocked.discard(tile)
+        building._blocked_tiles = []
+
+    def _building_footprint_tiles(self, building):
+        """Тайлы, занятые прямоугольным футпринтом здания."""
+        x0 = building.x - building.width // 2
+        y0 = building.y - building.height // 2
+        tx0 = int(x0 // TILE_SIZE)
+        ty0 = int(y0 // TILE_SIZE)
+        tx1 = int((x0 + building.width - 1) // TILE_SIZE)
+        ty1 = int((y0 + building.height - 1) // TILE_SIZE)
+        return [(tx, ty) for tx in range(tx0, tx1 + 1)
+                for ty in range(ty0, ty1 + 1)]
+
     def remove_entity(self, entity):
         self.spatial_hash.remove(entity)
-        if entity.is_building and entity in self.buildings:
-            self.buildings.remove(entity)
+        if entity.is_building:
+            self._unregister_building_tiles(entity)
+            if entity in self.buildings:
+                self.buildings.remove(entity)
         elif entity.is_unit and entity in self.units:
             self.units.remove(entity)
 
@@ -252,7 +298,7 @@ def spawn_starting_units(gs, player_id):
             w.command_harvest(tile_info[1], tile_info[2])
 
     gs.players[player_id].recalculate_supply(gs.buildings)
-    gs.players[player_id].recalculate_current_supply(gs.units)
+    gs.players[player_id].recalculate_current_supply(gs.units, gs.buildings)
     return hq
 
 
@@ -1322,9 +1368,12 @@ class Game:
         size = MATCH_SIZES.get(cfg.get('map_size', 'medium'), 256)
         local_id = int(cfg.get('local_player_id', 0))
 
-        # 1) Генерация ландшафта (чанками)
+        # 1) Генерация ландшафта (чанками). generate_now=False: раньше
+        # карта генерировалась синхронно в конструкторе И повторно
+        # через generate_iter() ниже — двойная работа на каждой загрузке.
         tm = TileMap(size, size, seed=seed, spawn_count=cfg['players'],
-                     resource_density=MATCH_DENSITY.get(cfg.get('resource_density', 'normal'), 1.0))
+                     resource_density=MATCH_DENSITY.get(cfg.get('resource_density', 'normal'), 1.0),
+                     generate_now=False)
         for p, label in tm.generate_iter():
             yield 0.05 + p * 0.40, label
 
@@ -1594,7 +1643,7 @@ class Game:
         current = self._sim_tick_counter
         due = self._net_cmd_buckets.pop(current, [])
         # Опоздавшие команды (тик уже прошёл) — применяем сейчас
-        for tick in [t for t in self._net_cmd_buckets if t < current]:
+        for tick in [b for b in self._net_cmd_buckets if b < current]:
             due.extend(self._net_cmd_buckets.pop(tick))
         if due:
             from network.commands import apply_command
@@ -1624,14 +1673,18 @@ class Game:
             if building.alive:
                 building.update(dt, gs)
             else:
+                # Разрушенное здание сразу перестаёт блокировать тайлы
+                if getattr(building, '_blocked_tiles', None):
+                    gs._unregister_building_tiles(building)
                 building.death_timer += dt
                 if building.death_timer > building.death_duration:
                     gs.buildings.remove(building)
 
-        # 5. Supply
+        # 5. Supply (считаем и юниты в производстве — лимит не обойти
+        # очередями в нескольких зданиях)
         for pid, player in gs.players.items():
             player.recalculate_supply(gs.buildings)
-            player.recalculate_current_supply(gs.units)
+            player.recalculate_current_supply(gs.units, gs.buildings)
 
         # 6. Боевая система
         gs.combat.update(dt, gs)
@@ -1689,9 +1742,20 @@ class Game:
 
         gs.fog_of_war.update(dt, vision_sources)
 
+        local_entities = [e for e in gs.get_all_entities()
+                          if e.alive and e.player_id == local_id]
         for entity in gs.get_all_entities():
             if entity.player_id != local_id:
                 entity.visible = gs.fog_of_war.is_visible_world(entity.x, entity.y)
+                # Camo Nets: вражеские турели с улучшением видны только
+                # вблизи своих юнитов (раньше бонус turret_stealth
+                # нигде не читался)
+                if entity.visible and entity.__class__.__name__ == 'Turret':
+                    owner = gs.players.get(entity.player_id)
+                    if owner is not None and owner.upgrade_bonuses.get('turret_stealth'):
+                        entity.visible = any(
+                            e.distance_to(entity) < TILE_SIZE * 4
+                            for e in local_entities)
             else:
                 entity.visible = True
 
@@ -1700,10 +1764,13 @@ class Game:
         for pid, player in gs.players.items():
             income = player.get_upgrade_bonus('passive_income', 0)
             if income > 0:
-                gs.passive_income_timer += dt
-                if gs.passive_income_timer >= 10.0:
-                    gs.passive_income_timer = 0
-                    player.titan += income
+                # Таймер свой у каждого игрока — раньше общий
+                # gs.passive_income_timer делился между всеми и один
+                # игрок «съедал» чужой доход
+                player.passive_income_timer += dt
+                if player.passive_income_timer >= 10.0:
+                    player.passive_income_timer = 0.0
+                    player.add_titan(int(income))
 
             if player.upgrade_bonuses.get('building_regen', False):
                 for b in gs.buildings:
@@ -1712,9 +1779,10 @@ class Game:
                             b.heal(b.max_hp * 0.01 * dt)
 
             if player.upgrade_bonuses.get('spy_reveal', False) and pid == gs.local_player_id:
-                gs.spy_reveal_timer += dt
-                if gs.spy_reveal_timer >= 120:
-                    gs.spy_reveal_timer = 0
+                # Аналогично: свой таймер у игрока, а не общий на матч
+                player.spy_timer += dt
+                if player.spy_timer >= 120:
+                    player.spy_timer = 0.0
                     gs.spy_reveal_active = True
                     gs.spy_reveal_duration = 5.0
 

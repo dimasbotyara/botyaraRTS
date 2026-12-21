@@ -8,9 +8,17 @@ from settings import *
 
 
 class Entity:
-    """Базовый объект в мире игры."""
+    """Базовый объект в мире игры.
 
-    _next_id = 0
+    ID сущности выдаёт GameState.add_entity() (последовательно, в порядке
+    добавления в мир). Конструкторы больше НЕ тратят ID: временные
+    экземпляры для чтения цены/размера (HUD, превью стройки) создаются
+    только на одном клиенте, и если бы они двигали счётчик, в сетевой
+    игре один и тот же юнит получил бы разные ID на разных клиентах —
+    прямой путь к рассинхрону. ID == 0 означает «ещё не в мире».
+    """
+
+    _next_id = 0  # оставлен для совместимости; больше не используется
 
     @classmethod
     def _get_next_id(cls):
@@ -18,7 +26,7 @@ class Entity:
         return cls._next_id
 
     def __init__(self, x, y, player_id=0):
-        self.id = Entity._get_next_id()
+        self.id = 0
         self.x = float(x)
         self.y = float(y)
         self.player_id = player_id
@@ -62,6 +70,11 @@ class Entity:
         self.passives = []
         self.abilities = []
 
+        # Время последнего урона (для регена «Field Hospital»)
+        self.last_damage_time = -10 ** 9
+        # Смерть уже зачтена в статистику игрока (units_lost/buildings_lost)
+        self._death_stat_counted = False
+
     def update(self, dt, game_state):
         """Обновление каждый кадр."""
         # Ссылка на состояние мира (нужна детерминированным эффектам,
@@ -77,27 +90,56 @@ class Entity:
             self.shield = min(self.max_shield, self.shield + self.shield_regen * dt)
 
     def take_damage(self, damage, damage_type='normal', attacker=None):
-        """Получить урон."""
-        if not self.alive:
+        """Получить урон. Возвращает фактически нанесённый урон (щит + HP)."""
+        if not self.alive or damage <= 0:
             return 0
 
-        actual_damage = damage
+        gs = getattr(self, '_last_game_state', None)
+        if gs is not None and hasattr(gs, 'game_time'):
+            self.last_damage_time = gs.game_time
+
+        shield_before = self.shield
+        hp_before = self.hp
 
         # Щит поглощает урон первым
+        remaining = damage
         if self.shield > 0:
-            if self.shield >= actual_damage:
-                self.shield -= actual_damage
-                return actual_damage
-            else:
-                actual_damage -= self.shield
-                self.shield = 0
+            absorbed = min(self.shield, remaining)
+            self.shield -= absorbed
+            remaining -= absorbed
 
-        self.hp -= actual_damage
-        if self.hp <= 0:
-            self.hp = 0
+        died = False
+        if remaining > 0:
+            self.hp -= remaining
+            if self.hp <= 0:
+                self.hp = 0
+                died = True
+
+        dealt = (shield_before - self.shield) + (hp_before - self.hp)
+
+        # Эффекты атакующего от улучшений (вампиризм, сбор лома, дренаж)
+        if dealt > 0 and attacker is not None and attacker is not self \
+                and gs is not None and hasattr(gs, 'players'):
+            atk_player = gs.players.get(getattr(attacker, 'player_id', -1))
+            if atk_player is not None \
+                    and getattr(attacker, 'player_id', None) != self.player_id:
+                vamp = atk_player.upgrade_bonuses.get('vampirism')
+                if vamp:
+                    attacker.heal(dealt * vamp)
+                if atk_player.upgrade_bonuses.get('resource_drain'):
+                    vic_player = gs.players.get(self.player_id)
+                    if vic_player is not None:
+                        vic_player.titan = max(0, vic_player.titan - 1)
+                if died:
+                    refund = atk_player.upgrade_bonuses.get('scrap_refund')
+                    if refund:
+                        atk_player.titan += int(
+                            getattr(self, 'cost_titan', 0) * refund)
+
+        if died:
             self.die(attacker)
 
-        return actual_damage
+        return dealt
 
     def heal(self, amount):
         """Восстановить HP."""
@@ -106,9 +148,26 @@ class Entity:
         self.hp = min(self.max_hp, self.hp + amount)
 
     def die(self, killer=None):
-        """Смерть объекта."""
+        """Смерть объекта (статистика потерь считается один раз)."""
         self.alive = False
         self.death_timer = 0
+        self._record_death_stats()
+
+    def _record_death_stats(self):
+        """Зачесть потерю владельцу (если известен мир) — один раз."""
+        if getattr(self, '_death_stat_counted', False):
+            return
+        gs = getattr(self, '_last_game_state', None)
+        if gs is None or not hasattr(gs, 'players'):
+            return
+        player = gs.players.get(self.player_id)
+        if player is None:
+            return
+        self._death_stat_counted = True
+        if self.is_unit:
+            player.units_lost += 1
+        elif self.is_building:
+            player.buildings_lost += 1
 
     def get_tile_pos(self):
         """Позиция в тайловых координатах."""

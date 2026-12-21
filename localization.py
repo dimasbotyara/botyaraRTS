@@ -621,10 +621,6 @@ TRANSLATIONS = {
     # ============================
     # MISSING UNIT NAMES
     # ============================
-    'unit.Scout': {
-        'en': 'Scout',
-        'ru': 'Разведчик',
-    },
     'unit.RocketSoldier': {
         'en': 'Rocket Soldier',
         'ru': 'Ракетчик',
@@ -713,11 +709,6 @@ TRANSLATIONS = {
         'en': 'Engineering Bay',
         'ru': 'Инженерный отсек',
     },
-    'building.AirDefense': {
-        'en': 'Air Defense',
-        'ru': 'ПВО',
-    },
-
     # ============================
     # HUD LABELS
     # ============================
@@ -911,12 +902,17 @@ def set_lang(lang):
     game_settings.save()
 
 
-def t(key, **kwargs):
-    """Получить перевод по ключу. Поддерживает форматирование через kwargs."""
+def t(key, default=None, **kwargs):
+    """Получить перевод по ключу. Поддерживает форматирование через kwargs.
+
+    default: что вернуть, если ключа нет (раньше вызывающие передавали
+    default=..., но параметра не было — он уходил в kwargs форматирования
+    и отсутствующий ключ возвращал сырой key вместо запасного текста).
+    """
     lang = get_lang()
     entry = TRANSLATIONS.get(key)
     if entry is None:
-        return key  # fallback на сам ключ
+        return default if default is not None else key  # fallback
     text = entry.get(lang, entry.get('en', key))
     if kwargs:
         try:

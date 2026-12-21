@@ -66,17 +66,89 @@ class Unit(Entity):
         # Для пассивки "Suppression" и т.п.
         self.attack_count = 0
 
+        # Временные эффекты (замедление штурмовика, горение огнемёта)
+        self.slow_timer = 0.0
+        self.burn_timer = 0.0
+        self.burn_dps = 0.0
+
         # Анимация движения
         self.facing_angle = 0  # градусы
 
         # Ранг юнита
         self.unit_type = 'infantry'  # infantry, vehicle, aircraft, special
 
+    def take_damage(self, damage, damage_type='normal', attacker=None):
+        """Бонусы владельца юнита к получаемому урону (улучшения)."""
+        gs = getattr(self, '_last_game_state', None)
+        if gs is not None and damage > 0 and hasattr(gs, 'players'):
+            player = gs.players.get(self.player_id)
+            if player is not None:
+                vuln = player.upgrade_bonuses.get('overclock_vuln')
+                if vuln:
+                    damage = damage * vuln
+                if self.armor_type == 'heavy':
+                    flat = player.upgrade_bonuses.get('heavy_armor', 0)
+                    if flat:
+                        damage = max(0, damage - flat)
+                if player.upgrade_bonuses.get('pack_armor') \
+                        and hasattr(gs, 'spatial_hash'):
+                    nearby = gs.spatial_hash.query_radius(
+                        self.x, self.y, 128)
+                    allies = sum(
+                        1 for e in nearby
+                        if e is not self and e.alive and e.is_unit
+                        and e.player_id == self.player_id)
+                    damage = damage * max(0.5, 1.0 - 0.02 * allies)
+        return super().take_damage(damage, damage_type, attacker)
+
+    def die(self, killer=None):
+        """Смерть юнита: статистика (в Entity) + «Взрывная смерть»."""
+        super().die(killer)
+        gs = getattr(self, '_last_game_state', None)
+        if gs is None or not hasattr(gs, 'spatial_hash') \
+                or not hasattr(gs, 'players'):
+            return
+        player = gs.players.get(self.player_id)
+        if player is not None and player.upgrade_bonuses.get('death_explosion'):
+            for e in gs.spatial_hash.query_radius(self.x, self.y, 64):
+                if e.alive and e is not self \
+                        and e.player_id != self.player_id:
+                    e.take_damage(40, 'explosive', attacker=self)
+
     def update(self, dt, game_state):
         """Главный цикл обновления юнита."""
         super().update(dt, game_state)
         if not self.alive:
             return
+
+        # Горение (огнемёт): DoT, который раньше никогда не тикал —
+        # burn_timer ставился только при hasattr, а атрибута не было ни у кого
+        if self.burn_timer > 0:
+            self.burn_timer -= dt
+            if self.burn_dps > 0:
+                self.take_damage(self.burn_dps * dt, 'energy', attacker=None)
+            if not self.alive:
+                return
+
+        # Замедление штурмовика: скорость восстанавливается по таймеру
+        # (раньше target.speed навсегда оставалась *0.85)
+        if self.slow_timer > 0:
+            self.slow_timer -= dt
+            if self.slow_timer <= 0 and hasattr(self, '_slow_original_speed'):
+                slowed = self._slow_original_speed * 0.85
+                if abs(self.speed - slowed) < 0.01:
+                    self.speed = self._slow_original_speed
+                del self._slow_original_speed
+
+        # Field Hospital: +2% HP/сек после 5 сек без урона
+        # (бонус unit_regen раньше нигде не читался)
+        if self.alive and self.hp < self.max_hp:
+            player = getattr(game_state, 'players', {}).get(self.player_id)
+            if player is not None and player.upgrade_bonuses.get('unit_regen'):
+                quiet_for = game_state.game_time - getattr(
+                    self, 'last_damage_time', -10 ** 9)
+                if quiet_for > 5.0:
+                    self.heal(self.max_hp * 0.02 * dt)
 
         # Обновляем таймер атаки
         if self.attack_timer > 0:
@@ -136,8 +208,24 @@ class Unit(Entity):
             self.x += (sep_x / count) * push_speed * dt
             self.y += (sep_y / count) * push_speed * dt
 
+    def _is_combat_capable(self):
+        """Есть ли у юнита вообще боевая атака (медик/транспорт/дрон — нет)."""
+        return self.attack_damage > 0 and self.attack_range > 0
+
+    def _can_attack(self, target):
+        """Можно ли атаковать цель по типу (воздух/земля)."""
+        if target.is_flying and not self.can_attack_air:
+            return False
+        if not target.is_flying and not self.can_attack_ground:
+            return False
+        return True
+
     def _state_idle(self, dt, game_state):
         """IDLE: Стоим, ищем врагов."""
+        # Не-боевые юниты не агрятся: медик с attack_range=0 раньше
+        # вечно преследовал врага, не имея возможности ударить
+        if not self._is_combat_capable():
+            return
         if self.stance == 'HOLD_POSITION':
             # Только атакуем тех кто подошел в радиус атаки
             enemy = self._find_enemy_in_range(game_state, self.attack_range)
@@ -189,6 +277,11 @@ class Unit(Entity):
         """PURSUIT: Преследуем врага."""
         target = self.attack_target
 
+        if target is not None and not self._is_combat_capable():
+            self.attack_target = None
+            self._return_or_idle()
+            return
+
         # Цель мертва или исчезла
         if not target or not target.alive:
             self.attack_target = None
@@ -211,8 +304,9 @@ class Unit(Entity):
                 self._return_or_idle()
                 return
 
-        # Двигаемся к цели напрямую
-        self._move_towards(target.x, target.y, dt)
+        # Двигаемся к цели по пути A* (напрямую наземный юнит раньше
+        # шёл сквозь стены/воду/обрывы); авиация летит напрямую внутри helper
+        self._move_along_path(target.x, target.y, dt, game_state.tilemap)
 
     def _state_attack(self, dt, game_state):
         """ATTACK: Атакуем цель."""
@@ -228,6 +322,14 @@ class Unit(Entity):
                 self.state = 'PURSUIT'
             else:
                 self._return_or_idle()
+            return
+
+        # Центральная проверка по типу цели: переопределения
+        # _perform_attack (танк, снайпер...) раньше били из-под земли
+        # по воздуху вопреки can_attack_air=False и наоборот
+        if not self._is_combat_capable() or not self._can_attack(target):
+            self.attack_target = None
+            self._return_or_idle()
             return
 
         dist = self.distance_to(target)
@@ -255,9 +357,7 @@ class Unit(Entity):
     def _perform_attack(self, target, game_state):
         """Выполнить одну атаку."""
         # Проверка: может ли атаковать эту цель?
-        if target.is_flying and not self.can_attack_air:
-            return
-        if not target.is_flying and not self.can_attack_ground:
+        if not self._can_attack(target):
             return
 
         damage = self.attack_damage
@@ -307,7 +407,26 @@ class Unit(Entity):
 
         key = (self.damage_type, target.armor_type)
         modifier = modifiers.get(key, 1.0)
-        return int(damage * modifier)
+        damage = int(damage * modifier)
+
+        # Улучшения атакующего игрока (раньше бонусы нигде не читались)
+        gs = getattr(self, '_last_game_state', None)
+        if gs is not None and hasattr(gs, 'players') and hasattr(gs, 'tilemap'):
+            player = gs.players.get(self.player_id)
+            if player is not None:
+                # Critical Overheat: каждый 4-й выстрел — двойной урон
+                # (attack_count здесь — число прошлых выстрелов)
+                if player.upgrade_bonuses.get('crit_every_4') \
+                        and self.attack_count % 4 == 3:
+                    damage = int(damage * 2)
+                # Laser Targeting: +30% по целям выше атакующего
+                anti = player.upgrade_bonuses.get('anti_highground')
+                if anti and not self.is_flying:
+                    my_h = gs.tilemap.get_height(*self.get_tile_pos())
+                    t_h = gs.tilemap.get_height(*target.get_tile_pos())
+                    if t_h > my_h:
+                        damage = int(damage * anti)
+        return damage
 
     def _find_enemy_in_range(self, game_state, range_px):
         """Найти врага в радиусе. ПРИОРИТЕТ: Вражеские юниты > Постройки."""
@@ -381,6 +500,45 @@ class Unit(Entity):
         self.facing_angle = math.degrees(math.atan2(dy, dx))
         return False
 
+    def _move_along_path(self, target_x, target_y, dt, tilemap):
+        """Движение к мировой точке по A* (обход стен/воды/зданий).
+
+        Используется преследованием и фазами рабочего (добыча/стройка),
+        которые раньше шли по прямой через любые препятствия.
+        Авиация и вызовы без тайлмапа — напрямую, как раньше.
+        Возвращает True, когда дошёл до точки.
+        """
+        if getattr(self, 'is_flying', False) or tilemap is None:
+            return self._move_towards(target_x, target_y, dt)
+
+        target_tile = (int(target_x // TILE_SIZE), int(target_y // TILE_SIZE))
+        if getattr(self, '_nav_target', None) != target_tile \
+                or not getattr(self, '_nav_path', None):
+            start_tx, start_ty = self.get_tile_pos()
+            path = find_path(tilemap, start_tx, start_ty,
+                             target_tile[0], target_tile[1])
+            self._nav_target = target_tile
+            if path:
+                path = smooth_path(path, tilemap)
+                skip = 1 if len(path) > 1 and path[0] == (start_tx, start_ty) else 0
+                self._nav_path = path
+                self._nav_index = skip
+            else:
+                self._nav_path = []
+                self._nav_index = 0
+
+        if self._nav_path and self._nav_index < len(self._nav_path):
+            tx, ty = self._nav_path[self._nav_index]
+            wx = tx * TILE_SIZE + TILE_SIZE // 2
+            wy = ty * TILE_SIZE + TILE_SIZE // 2
+            if self._move_towards(wx, wy, dt):
+                self._nav_index += 1
+                if self._nav_index >= len(self._nav_path):
+                    self._nav_path = []
+                    return self._move_towards(target_x, target_y, dt)
+            return False
+        return self._move_towards(target_x, target_y, dt)
+
     def _execute_next_queued_command(self):
         """Выполнить следующий приказ из очереди Shift."""
         if not hasattr(self, 'command_queue') or not self.command_queue:
@@ -436,6 +594,8 @@ class Unit(Entity):
 
         self.command_queue.clear()
         self.is_attack_move = attack_move
+        self._nav_path = []
+        self._nav_target = None
         if tilemap:
             start_tx, start_ty = self.get_tile_pos()
             end_tx = int(world_x // TILE_SIZE)
@@ -473,6 +633,16 @@ class Unit(Entity):
             return
 
         self.command_queue.clear()
+
+        # Не-боевой юнит не может атаковать: приказ атаки превращается
+        # в «подойти к цели» (медик идёт лечить, транспорт — следом),
+        # иначе он вечно болтается в PURSUIT на недостижимой дистанции
+        if not self._is_combat_capable():
+            gs = getattr(self, '_last_game_state', None)
+            tm = getattr(gs, 'tilemap', None) if gs is not None else None
+            self.move_to_point(target.x, target.y, tm)
+            return
+
         self.attack_target = target
         self.origin_point = (self.x, self.y)
         dist = self.distance_to(target)

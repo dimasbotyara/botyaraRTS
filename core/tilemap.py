@@ -18,7 +18,8 @@ class SimplexNoise:
 
     def __init__(self, seed=None):
         # Локальный RNG: не трогаем глобальное состояние random
-        rng = random.Random(seed if seed else 0)
+        # (seed=0 — валидный сид, не путать с None!)
+        rng = random.Random(seed if seed is not None else 0)
         self.perm = list(range(256))
         rng.shuffle(self.perm)
         self.perm *= 2
@@ -85,10 +86,12 @@ class TileMap:
     """Тайловая карта мира."""
 
     def __init__(self, width=MAP_WIDTH_TILES, height=MAP_HEIGHT_TILES,
-                 seed=None, spawn_count=2, resource_density=1.0):
+                 seed=None, spawn_count=2, resource_density=1.0,
+                 generate_now=True):
         self.width = width
         self.height = height
-        self.seed = seed if seed else random.randint(0, 999999)
+        # seed=0 — валидный сид (раньше falsy-проверка превращала его в случайный)
+        self.seed = seed if seed is not None else random.randint(0, 999999)
         self.spawn_count = max(2, min(4, int(spawn_count)))
         self.resource_density = float(resource_density)
 
@@ -108,8 +111,17 @@ class TileMap:
         self._surface_cache = {}
         self._dirty = True
 
-        # Генерация
-        self.generate()
+        # Тайлы, занятые зданиями (динамический слой поверх статической
+        # карты): is_walkable() учитывает их, A* не проводит юнитов
+        # сквозь HQ/стены. Заполняется GameState при добавлении зданий.
+        self.blocked_tiles = set()
+
+        # Генерация (при generate_now=False вызывающий сам крутит
+        # generate_iter() — экран загрузки остаётся живым; раньше карта
+        # генерировалась синхронно в конструкторе, а потом второй раз
+        # инкрементально, и загрузка всё равно висела в начале)
+        if generate_now:
+            self.generate()
 
     # ========================================
     # ГЕНЕРАЦИЯ (инкрементальная)
@@ -421,6 +433,8 @@ class TileMap:
         """Можно ли ходить по этому тайлу?"""
         if tx < 0 or ty < 0 or tx >= self.width or ty >= self.height:
             return False
+        if (tx, ty) in getattr(self, 'blocked_tiles', ()):
+            return False
         return self.tiles[ty][tx] not in (TILE_WALL, TILE_WATER)
 
     def is_buildable(self, tx, ty, size=1):
@@ -428,7 +442,9 @@ class TileMap:
         for dy in range(size):
             for dx in range(size):
                 x, y = tx + dx, ty + dy
-                if x >= self.width or y >= self.height:
+                # Без нижней границы отрицательные индексы молча
+                # заворачивались на противоположный край карты!
+                if x < 0 or y < 0 or x >= self.width or y >= self.height:
                     return False
                 if self.tiles[y][x] != TILE_GROUND:
                     return False

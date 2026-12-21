@@ -27,6 +27,9 @@ class AircraftUnit(Unit):
             return True
 
         self.command_queue.clear()
+        self.is_attack_move = attack_move
+        self._nav_path = []
+        self._nav_target = None
         # Летим напрямую к цели
         self.path = [(int(world_x // TILE_SIZE), int(world_y // TILE_SIZE))]
         self.path_index = 0
@@ -38,16 +41,23 @@ class AircraftUnit(Unit):
     def _state_move(self, dt, game_state):
         """Летим напрямую к цели."""
         if not self.move_target:
-            self.state = 'IDLE'
+            if not self._execute_next_queued_command():
+                self.state = 'IDLE'
             return
 
         arrived = self._move_towards(self.move_target[0], self.move_target[1], dt)
         if arrived:
-            self.state = 'IDLE'
             self.move_target = None
+            # Shift-очередь: раньше авиация теряла приказы в очереди —
+            # по прибытию просто вставала в IDLE (у наземных юнитов
+            # следующий приказ выполнялся из _state_move)
+            if not self._execute_next_queued_command():
+                self.state = 'IDLE'
+            return
 
-        # Агрессивный стенс
-        if self.stance == 'AGGRESSIVE':
+        # Агрессивный стенс или Attack-Move: замечаем врагов по пути
+        if self.state == 'MOVE' and (self.stance == 'AGGRESSIVE'
+                                     or getattr(self, 'is_attack_move', False)):
             enemy = self._find_enemy_in_range(game_state, self.aggro_range)
             if enemy:
                 self.origin_point = (self.x, self.y)
@@ -116,6 +126,7 @@ class AttackHelicopter(AircraftUnit):
             if enemy and not enemy.is_flying:
                 self._perform_attack(enemy, game_state)
                 self.attack_timer = self.attack_cooldown
+                self.attack_count += 1
 
 
 class Fighter(AircraftUnit):
@@ -182,6 +193,8 @@ class Bomber(AircraftUnit):
 
     def _perform_attack(self, target, game_state):
         """Бомбит по площади."""
+        if not self._can_attack(target):
+            return
         if hasattr(game_state, 'spatial_hash'):
             nearby = game_state.spatial_hash.query_radius(
                 target.x, target.y, self.aoe_radius
@@ -189,11 +202,12 @@ class Bomber(AircraftUnit):
             for entity in nearby:
                 if entity.id == self.id:
                     continue
-                if entity.is_flying:
+                # Бомбы не попадают по своим (как огнемёт/супер-юнит)
+                if entity.is_flying or entity.player_id == self.player_id:
                     continue
                 damage = self._apply_damage_modifiers(self.attack_damage, entity)
                 entity.take_damage(damage, self.damage_type, attacker=self)
-        self.attack_count += 1
+        # attack_count инкрементит только _state_attack
         if hasattr(game_state, 'camera'):
             game_state.camera.shake(6, 0.3)
 
