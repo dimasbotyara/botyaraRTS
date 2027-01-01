@@ -264,3 +264,107 @@ def test_path_exists_on_large_map():
     assert path_exists(tm, start[0], start[1], far[0], far[1]) is True
     path = find_path(tm, start[0], start[1], far[0], far[1])
     assert path and len(path) > 50
+
+
+# ---------- Очередь производства (dict-записи) ----------
+
+def _queue_barracks(gs):
+    from entities.building import Barracks
+    from entities.infantry import Trooper
+    b = Barracks(600, 600, 0)
+    b.is_completed = True
+    gs.add_entity(b)
+    gs.players[0].titan = 5000
+    gs.players[0].plasma = 5000
+    assert b.queue_unit(Trooper, gs)
+    return b
+
+
+def test_production_bar_renders_with_queue(game_state):
+    """Раньше распаковка dict как 3-кортежа падала в ValueError."""
+    import pygame
+    from rendering.building_renderer import BuildingRenderer
+    from core.camera import Camera
+    b = _queue_barracks(game_state)
+    cam = Camera(800, 600)
+    surf = pygame.Surface((800, 600))
+    BuildingRenderer._render_production_bar(surf, b.get_screen_rect(cam), b, 1.0)
+
+
+def test_hud_single_info_renders_with_queue(game_state):
+    import pygame
+    from ui.hud import HUD
+    from core.camera import Camera
+    b = _queue_barracks(game_state)
+    hud = HUD(800, 600)
+    surf = pygame.Surface((800, 600))
+    hud._render_single_info(surf, b, 400, game_state)
+
+
+# ---------- Горение/реген у работников во время добычи ----------
+
+def test_harvesting_worker_still_ticks_effects(game_state):
+    w = Worker(600, 600, 0)
+    game_state.add_entity(w)
+    w.max_hp = 100
+    w.hp = 50
+    w.harvest_state = 'GOING_TO_RESOURCE'
+    w.burn_timer = 5.0
+    w.burn_dps = 10.0
+    w.shield_regen = 0.0
+    w.max_shield = 0
+    w.shield = 0
+    w.update(0.5, game_state)
+    assert w.hp < 50          # горение тикает во время добычи
+
+    s = Worker(700, 700, 0)
+    game_state.add_entity(s)
+    s.max_shield = 50
+    s.shield = 0
+    s.shield_regen = 10.0
+    s.harvest_state = 'GOING_TO_RESOURCE'
+    s.update(0.5, game_state)
+    assert s.shield > 0       # щит регенерируется во время добычи
+
+
+# ---------- Щит-генератор не повышает max_shield союзникам ----------
+
+def test_shield_generator_does_not_raise_max_shield(game_state):
+    from entities.building import ShieldGenerator
+    from entities.infantry import Trooper
+    gen = ShieldGenerator(900, 900, 0)
+    gen.is_completed = True
+    game_state.add_entity(gen)
+    ally = Trooper(900, 900, 0)
+    game_state.add_entity(ally)
+    before = ally.max_shield
+    for _ in range(50):
+        gen.update(0.1, game_state)
+    assert ally.max_shield == before
+
+
+# ---------- Бомбардировщик учитывает статистику потерь ----------
+
+def test_bomber_death_counts_loss(game_state):
+    from entities.aircraft import Bomber
+    bomber = Bomber(700, 700, 0)
+    game_state.add_entity(bomber)
+    bomber._last_game_state = game_state
+    bomber.die()
+    assert bomber.alive is False
+    assert getattr(bomber, '_death_stat_counted', False) is True
+
+
+# ---------- Локализация отображаемых имён юнитов ----------
+
+def test_unit_display_names_translate():
+    from localization import t_unit, set_lang
+    set_lang('ru')
+    try:
+        assert t_unit('Battle Tank') != 'Battle Tank'
+        assert t_unit('Exo Soldier') != 'Exo Soldier'
+        assert t_unit('Siege Artillery') != 'Siege Artillery'
+        assert t_unit('Psi Operative') != 'Psi Operative'
+        assert t_unit('Mine Layer') != 'Mine Layer'
+    finally:
+        set_lang('en')

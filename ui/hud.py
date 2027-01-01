@@ -288,7 +288,10 @@ class HUD:
             # Показываем очередь производства
             queue_y = btn_y + self.button_size + 12
             queue_x = self.panel_x + 240
-            for i, (unit_class, build_time, elapsed) in enumerate(entity.production_queue):
+            for i, item in enumerate(entity.production_queue):
+                unit_class = item['unit_class']
+                build_time = item['build_time']
+                elapsed = item['elapsed']
                 temp = unit_class(0, 0)
                 qr = pygame.Rect(queue_x + i * 32, queue_y, 28, 28)
                 progress = elapsed / build_time if build_time > 0 else 0

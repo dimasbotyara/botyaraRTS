@@ -115,9 +115,12 @@ class Unit(Entity):
                         and e.player_id != self.player_id:
                     e.take_damage(40, 'explosive', attacker=self)
 
-    def update(self, dt, game_state):
-        """Главный цикл обновления юнита."""
-        super().update(dt, game_state)
+    def _tick_effects(self, dt, game_state):
+        """Временные эффекты: горение, замедление, регенерация.
+
+        Вынесено из update(), чтобы работники (которые в update() уходят
+        в добычу/строительство до super().update()) тоже получали их.
+        """
         if not self.alive:
             return
 
@@ -127,9 +130,6 @@ class Unit(Entity):
             self.burn_timer -= dt
             if self.burn_dps > 0:
                 self.take_damage(self.burn_dps * dt, 'energy', attacker=None)
-            if not self.alive:
-                return
-
         # Замедление штурмовика: скорость восстанавливается по таймеру
         # (раньше target.speed навсегда оставалась *0.85)
         if self.slow_timer > 0:
@@ -149,6 +149,16 @@ class Unit(Entity):
                     self, 'last_damage_time', -10 ** 9)
                 if quiet_for > 5.0:
                     self.heal(self.max_hp * 0.02 * dt)
+
+    def update(self, dt, game_state):
+        """Главный цикл обновления юнита."""
+        super().update(dt, game_state)
+        if not self.alive:
+            return
+
+        self._tick_effects(dt, game_state)
+        if not self.alive:
+            return
 
         # Обновляем таймер атаки
         if self.attack_timer > 0:

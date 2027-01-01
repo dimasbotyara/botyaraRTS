@@ -85,7 +85,10 @@ class Entity:
             self.death_timer += dt
             return
 
-        # Регенерация щита
+        self._regen_shield(dt)
+
+    def _regen_shield(self, dt):
+        """Регенерация щита (вызывается и там, где update() не доходит до super)."""
         if self.shield < self.max_shield:
             self.shield = min(self.max_shield, self.shield + self.shield_regen * dt)
 

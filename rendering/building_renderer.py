@@ -386,7 +386,11 @@ class BuildingRenderer:
 
         pygame.draw.rect(surface, (20, 25, 40), (bx, by, bar_w, bar_h))
 
-        unit_class, build_time, elapsed = entity.production_queue[0]
+        _item = entity.production_queue[0]
+        if isinstance(_item, dict):
+            build_time, elapsed = _item['build_time'], _item['elapsed']
+        else:  # легаси-кортеж
+            _cls, build_time, elapsed = _item
         progress = elapsed / build_time if build_time > 0 else 0
         fill_w = int(bar_w * progress)
         if fill_w > 0:

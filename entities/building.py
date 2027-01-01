@@ -113,10 +113,10 @@ class Building(Entity):
                     self.x, self.y, getattr(self, 'shield_radius', 192)):
                 if e is self or not e.alive or e.player_id != self.player_id:
                     continue
+                # Только текущий щит: max_shield не трогаем, иначе бонус
+                # становился бы постоянным после выхода из поля генератора
                 if e.shield < 100:
                     e.shield = min(100, e.shield + 10 * dt)
-                    if e.max_shield < e.shield:
-                        e.max_shield = e.shield
 
         # Plasma Extractor: пассивная плазма, если стоит у гейзера
         if self.name == 'Plasma Extractor':
