@@ -673,6 +673,22 @@ TRANSLATIONS = {
         'en': 'Punisher',
         'ru': 'Каратель',
     },
+    'unit.SiegeTank': {
+        'en': 'Siege Artillery',
+        'ru': 'Осадная артиллерия',
+    },
+    'unit.PsiUnit': {
+        'en': 'Psi Operative',
+        'ru': 'Пси-оперативник',
+    },
+    'unit.MineDrone': {
+        'en': 'Mine Layer',
+        'ru': 'Заминщик',
+    },
+    'unit.SuperUnit': {
+        'en': 'Punisher',
+        'ru': 'Каратель',
+    },
 
     # ============================
     # MISSING BUILDING NAMES
@@ -922,9 +938,26 @@ def t(key, default=None, **kwargs):
     return text
 
 
+# Отображаемое имя юнита (unit.name) → ключ перевода (имя класса), если они различаются
+_UNIT_KEY_ALIASES = {
+    'Battle Tank': 'Tank',
+    'Exo Soldier': 'ExoSoldier',
+    'Rocket Soldier': 'RocketSoldier',
+    'Mech Walker': 'MechWalker',
+    'Mobile AA': 'MobileAA',
+    'Siege Artillery': 'SiegeTank',
+    'Attack Helicopter': 'AttackHelicopter',
+    'Scout Drone': 'ScoutDrone',
+    'Mine Layer': 'MineDrone',
+    'Psi Operative': 'PsiUnit',
+}
+
+
 def t_unit(name):
-    """Перевести имя юнита."""
-    return t(f'unit.{name}', ) if f'unit.{name}' in TRANSLATIONS else name
+    """Перевести имя юнита (принимает и имя класса, и отображаемое имя)."""
+    key_name = _UNIT_KEY_ALIASES.get(name, name)
+    key = f'unit.{key_name}'
+    return t(key) if key in TRANSLATIONS else name
 
 
 def t_building(name):

@@ -61,13 +61,22 @@ class Worker(Unit):
         self._update_gang_bonus(game_state)
 
         # Если мы в режиме добычи
+        # В этих режимах super().update() не вызывается (FSM юнита не нужен),
+        # поэтому эффекты и регенерацию тикаем явно — иначе горение, замедление,
+        # реген и щит у работников «замирали» на время добычи/стройки.
         if self.harvest_state != 'IDLE':
-            self._update_harvest(dt, game_state)
+            self._regen_shield(dt)
+            self._tick_effects(dt, game_state)
+            if self.alive:
+                self._update_harvest(dt, game_state)
             return
 
         # Если мы в режиме строительства
         if self.building_state != 'IDLE':
-            self._update_building(dt, game_state)
+            self._regen_shield(dt)
+            self._tick_effects(dt, game_state)
+            if self.alive:
+                self._update_building(dt, game_state)
             return
 
         # Иначе — обычное поведение юнита
