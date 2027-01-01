@@ -10,6 +10,10 @@ from entities.entity import Entity
 from settings import *
 from core.pathfinding import find_path, smooth_path
 
+# Максимальный радиус, на котором Scout Drone (relay_range) может дать бонус;
+# именно по нему ищем кандидатов в spatial hash.
+MAX_RELAY_RANGE = 160
+
 
 class Unit(Entity):
     """Базовый юнит с передвижением и боем."""
@@ -73,6 +77,9 @@ class Unit(Entity):
 
         # Анимация движения
         self.facing_angle = 0  # градусы
+
+        # Множитель дальности от ретрансляции (Scout Drone), считается каждый тик
+        self._relay_mult = 1.0
 
         # Ранг юнита
         self.unit_type = 'infantry'  # infantry, vehicle, aircraft, special
@@ -164,6 +171,10 @@ class Unit(Entity):
         if self.attack_timer > 0:
             self.attack_timer -= dt
 
+        # Бонус дальности от ретрансляции (пересчитываем каждый тик: дрон мог погибнуть)
+        self._relay_mult = self._compute_relay_mult(game_state) \
+            if self._is_combat_capable() else 1.0
+
         # FSM
         if self.state == 'IDLE':
             self._state_idle(dt, game_state)
@@ -222,6 +233,31 @@ class Unit(Entity):
         """Есть ли у юнита вообще боевая атака (медик/транспорт/дрон — нет)."""
         return self.attack_damage > 0 and self.attack_range > 0
 
+    def _reach(self):
+        """Фактическая дальность атаки с учётом ретрансляции."""
+        return self.attack_range * self._relay_mult
+
+    def _compute_relay_mult(self, game_state):
+        """Пассивка Scout Drone: союзники в его радиусе получают +relay_bonus к дальности.
+
+        Раньше relay_range/relay_bonus задавались, но нигде не читались.
+        """
+        sh = getattr(game_state, 'spatial_hash', None)
+        if sh is None:
+            return 1.0
+        for e in sh.query_radius(self.x, self.y, MAX_RELAY_RANGE):
+            if e is self or not e.alive or e.player_id != self.player_id:
+                continue
+            bonus = getattr(e, 'relay_bonus', 0)
+            rng = getattr(e, 'relay_range', 0)
+            if bonus and rng and self.distance_to(e) <= rng:
+                return 1.0 + bonus
+        return 1.0
+
+    def _attack_mult(self):
+        """Множитель урона конкретной атаки (переопределяется, напр. у Багги)."""
+        return 1.0
+
     def _can_attack(self, target):
         """Можно ли атаковать цель по типу (воздух/земля)."""
         if target.is_flying and not self.can_attack_air:
@@ -238,7 +274,7 @@ class Unit(Entity):
             return
         if self.stance == 'HOLD_POSITION':
             # Только атакуем тех кто подошел в радиус атаки
-            enemy = self._find_enemy_in_range(game_state, self.attack_range)
+            enemy = self._find_enemy_in_range(game_state, self._reach())
             if enemy:
                 self.attack_target = enemy
                 self.state = 'ATTACK'
@@ -301,7 +337,7 @@ class Unit(Entity):
         dist = self.distance_to(target)
 
         # В радиусе атаки — атакуем
-        if dist <= self.attack_range:
+        if dist <= self._reach():
             self.state = 'ATTACK'
             return
 
@@ -345,7 +381,7 @@ class Unit(Entity):
         dist = self.distance_to(target)
 
         # Цель вышла из радиуса — преследуем
-        if dist > self.attack_range * 1.2:
+        if dist > self._reach() * 1.2:
             if self.stance == 'HOLD_POSITION':
                 self.attack_target = None
                 self.state = 'IDLE'
@@ -370,7 +406,7 @@ class Unit(Entity):
         if not self._can_attack(target):
             return
 
-        damage = self.attack_damage
+        damage = self.attack_damage * self._attack_mult()
 
         # Модификатор высоты
         my_height = game_state.tilemap.get_height(*self.get_tile_pos())
@@ -656,7 +692,7 @@ class Unit(Entity):
         self.attack_target = target
         self.origin_point = (self.x, self.y)
         dist = self.distance_to(target)
-        if dist <= self.attack_range:
+        if dist <= self._reach():
             self.state = 'ATTACK'
         else:
             self.state = 'PURSUIT'

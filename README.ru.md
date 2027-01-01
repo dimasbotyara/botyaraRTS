@@ -6,7 +6,7 @@
 
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![Pygame](https://img.shields.io/badge/pygame-2.6-green)
-![Tests](https://img.shields.io/badge/tests-82%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-100%20passing-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 ![RU%2FEN](https://img.shields.io/badge/i18n-RU%2FEN-orange)
 
@@ -150,7 +150,7 @@ python main.py
 
 ## 🧪 Запуск тестов
 
-В проекте есть набор pytest (82 теста, headless):
+В проекте есть набор pytest (100 тестов, headless):
 
 ```bash
 pip install -r requirements-dev.txt

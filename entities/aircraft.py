@@ -122,7 +122,7 @@ class AttackHelicopter(AircraftUnit):
         super()._state_move(dt, game_state)
         # Даже во время движения ищем врагов
         if self.state == 'MOVE' and self.attack_timer <= 0:
-            enemy = self._find_enemy_in_range(game_state, self.attack_range)
+            enemy = self._find_enemy_in_range(game_state, self._reach())
             if enemy and not enemy.is_flying:
                 self._perform_attack(enemy, game_state)
                 self.attack_timer = self.attack_cooldown
@@ -213,10 +213,28 @@ class Bomber(AircraftUnit):
 
     def die(self, killer=None):
         """Пассивка: при смерти падает и взрывается."""
-        # Базовая смерть: статистика потерь владельцу (раньше обходилась
-        # полностью, и потери бомбардировщиков не учитывались)
+        if getattr(self, '_crashed', False):
+            return  # падение и взрыв — только один раз
+        self._crashed = True
+        # Базовая смерть: статистика потерь владельцу + улучшение death_explosion
         super().die(killer)
-        # Камикадзе-взрыв будет обработан в game_state
+        self._crash_explosion()
+
+    def _crash_explosion(self):
+        """Бомбовая нагрузка взрывается при падении: урон наземным врагам в aoe_radius.
+
+        Своих и летающие цели не задеваем (как и при обычном бомбометании).
+        Раньше здесь был только комментарий «будет обработан в game_state» — кода не было.
+        """
+        gs = getattr(self, '_last_game_state', None)
+        if gs is None or not hasattr(gs, 'spatial_hash'):
+            return
+        for e in gs.spatial_hash.query_radius(self.x, self.y, self.aoe_radius):
+            if e is self or not e.alive or e.is_flying or e.player_id == self.player_id:
+                continue
+            e.take_damage(self.attack_damage, self.damage_type, attacker=self)
+        if hasattr(gs, 'camera'):
+            gs.camera.shake(8, 0.4)
 
 
 class Transport(AircraftUnit):
