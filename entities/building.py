@@ -175,9 +175,10 @@ class Building(Entity):
 
     def _spawn_unit(self, unit_class, game_state):
         """Выпустить готового юнита."""
-        # Точка спавна — рядом со зданием
-        spawn_x = self.x + self.width // 2 + TILE_SIZE
-        spawn_y = self.y
+        # Точка спавна — свободная клетка рядом со зданием (не внутри footprint,
+        # не на стене/воде/другом здании и не на занятой наземными юнитами клетке)
+        is_flying = getattr(unit_class(0, 0), 'is_flying', False)  # probe: ID не тратится
+        spawn_x, spawn_y = self._find_spawn_point(game_state, is_flying)
 
         unit = unit_class(spawn_x, spawn_y, self.player_id)
 
@@ -219,6 +220,71 @@ class Building(Entity):
                 unit.command_harvest(tile_x, tile_y)
             else:
                 unit.move_to_point(rx, ry, game_state.tilemap)
+
+    def _find_spawn_point(self, game_state, is_flying, max_ring=8):
+        """Детерминированный поиск клетки для выхода юнита из здания.
+
+        Раньше точка была self.x + width//2 + TILE: для 3-клеточных зданий
+        (Штаб, Завод) она лежала ВНУТРИ footprint, и юнит рождался в стене здания.
+        Клетки перебираются кольцами вокруг footprint (ближайшие первыми), внутри кольца —
+        по близости к точке сбора (rally) или к восточному краю.
+        """
+        tm = getattr(game_state, 'tilemap', None)
+        if tm is None:
+            return self.x + self.width // 2 + TILE_SIZE, self.y
+
+        size = self.size_tiles
+        tx0 = int(self.x // TILE_SIZE)
+        ty0 = int(self.y // TILE_SIZE)
+        fx1, fy1 = tx0 + size - 1, ty0 + size - 1
+
+        if self.rally_point:
+            gx, gy = int(self.rally_point[0] // TILE_SIZE), int(self.rally_point[1] // TILE_SIZE)
+        else:
+            gx, gy = fx1 + 1, ty0 + size // 2  # восточный край, как раньше
+
+        sh = getattr(game_state, 'spatial_hash', None)
+
+        def ring_of(x, y):
+            dx = max(tx0 - x, 0, x - fx1)
+            dy = max(ty0 - y, 0, y - fy1)
+            return max(dx, dy)
+
+        candidates = []
+        for y in range(ty0 - max_ring, fy1 + max_ring + 1):
+            for x in range(tx0 - max_ring, fx1 + max_ring + 1):
+                ring = ring_of(x, y)
+                if ring == 0:  # сам footprint
+                    continue
+                d2 = (x - gx) ** 2 + (y - gy) ** 2
+                candidates.append((ring, d2, y, x))
+        candidates.sort()
+
+        def occupied(cx, cy):
+            if sh is None:
+                return False
+            for e in sh.query_radius(cx, cy, TILE_SIZE // 2):
+                if e.alive and e.is_unit and not e.is_flying:
+                    return True
+            return False
+
+        def valid(x, y):
+            if not (0 <= x < tm.width and 0 <= y < tm.height):
+                return False
+            if is_flying:
+                return True  # авиация летает над любой клеткой в пределах карты
+            if not tm.is_walkable(x, y):
+                return False
+            return not occupied(x * TILE_SIZE + TILE_SIZE // 2, y * TILE_SIZE + TILE_SIZE // 2)
+
+        for _ring, _d2, y, x in candidates:
+            if valid(x, y):
+                return x * TILE_SIZE + TILE_SIZE // 2, y * TILE_SIZE + TILE_SIZE // 2
+
+        # Некуда выйти (здание заперто) — ставим на восточный край, юнит раздвинется сам
+        x = min(max(gx, 0), max(tm.width - 1, 0))
+        y = min(max(gy, 0), max(tm.height - 1, 0))
+        return x * TILE_SIZE + TILE_SIZE // 2, y * TILE_SIZE + TILE_SIZE // 2
 
     def _update_auto_attack(self, dt, game_state):
         """Автоматическая стрельба (турели)."""

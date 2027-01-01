@@ -12,6 +12,9 @@ from settings import *
 class Buggy(Unit):
     """Багги — быстрая разведка."""
 
+    MAX_MOMENTUM = 2.0        # секунд разгона
+    RAM_BONUS_PER_SEC = 0.25  # +25% урона за секунду разгона
+
     def __init__(self, x, y, player_id=0):
         super().__init__(x, y, player_id)
         self.name = "Buggy"
@@ -42,20 +45,36 @@ class Buggy(Unit):
     def update(self, dt, game_state):
         old_x, old_y = self.x, self.y
         super().update(dt, game_state)
-        if self.alive and self.state == 'MOVE':
-            dx = self.x - old_x
-            dy = self.y - old_y
-            if abs(dx) > 0.1 or abs(dy) > 0.1:
-                direction = math.atan2(dy, dx)
-                if self.last_direction is not None:
-                    diff = abs(direction - self.last_direction)
-                    if diff < 0.2:
-                        self.momentum = min(2.0, self.momentum + dt)
-                    else:
-                        self.momentum = 0
-                self.last_direction = direction
+        if not self.alive:
+            return
+        # Разгон копится при прямолинейном движении и в погоне (PURSUIT —
+        # именно так багги подъезжает к цели); в остальных состояниях сбрасывается
+        if self.state not in ('MOVE', 'PURSUIT'):
+            self.momentum = 0.0
+            return
+        dx = self.x - old_x
+        dy = self.y - old_y
+        if abs(dx) <= 0.1 and abs(dy) <= 0.1:
+            self.momentum = 0.0
+            return
+        direction = math.atan2(dy, dx)
+        if self.last_direction is not None:
+            # Разница углов с учётом перехода через ±π
+            diff = abs((direction - self.last_direction + math.pi) % (2 * math.pi) - math.pi)
+            if diff < 0.2:
+                self.momentum = min(self.MAX_MOMENTUM, self.momentum + dt)
             else:
-                self.momentum = 0
+                self.momentum = 0.0
+        self.last_direction = direction
+
+    def _attack_mult(self):
+        """Таранный разгон: +25% урона за каждую секунду разгона (максимум +50%)."""
+        return 1.0 + self.RAM_BONUS_PER_SEC * self.momentum
+
+    def _perform_attack(self, target, game_state):
+        super()._perform_attack(target, game_state)
+        # Разгон тратится на удар (даже промах): следующий удар снова с нуля
+        self.momentum = 0.0
 
 
 class Tank(Unit):
