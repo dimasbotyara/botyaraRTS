@@ -8,6 +8,7 @@ from entities.building import ALL_BUILDINGS
 from localization import t, t_unit, t_building
 from ui.font_utils import SmartFont
 from ui.icons import get_icon
+from ui.widgets import draw_panel, draw_section_label, CYAN, MINT, AMBER, MUTED
 
 # Иконки кнопок строительства/производства (assets/icons/*.png).
 # Раньше на кнопках были только обрезанное название и цена — иконок не было.
@@ -88,9 +89,11 @@ class HUD:
         self.screen_h = screen_h
 
         # Панель управления (нижняя центральная консоль)
-        self.panel_height = 200
-        self.panel_width = max(520, min(680, screen_w - 440)) if screen_w >= 900 else max(350, screen_w - 240)
-        self.panel_x = (screen_w - self.panel_width) // 2
+        self.panel_height = 178
+        # Leave a deliberate 20px air gap beside the minimap.  The rest of the
+        # bottom edge becomes a wide command console rather than a floating box.
+        self.panel_width = (screen_w - 250) if screen_w >= 900 else max(350, screen_w - 30)
+        self.panel_x = 230 if screen_w >= 900 else (screen_w - self.panel_width) // 2
         self.panel_y = screen_h - self.panel_height - 10
         self.panel_rect = pygame.Rect(
             self.panel_x, self.panel_y,
@@ -114,8 +117,8 @@ class HUD:
         self.font_small = None
         self._init_fonts()
 
-        # Верхняя панель ресурсов
-        self.resource_bar_height = 32
+        # Верхняя telemetry band
+        self.resource_bar_height = 66
 
         # Слоты улучшений
         self.upgrade_slot_size = 40
@@ -140,94 +143,111 @@ class HUD:
         self._render_upgrade_slots(surface, game_state)
 
     def _render_resource_bar(self, surface, game_state):
-        """Верхняя панель ресурсов."""
+        """Top-left telemetry cards: readable at a glance, never a text ribbon."""
         player = game_state.players.get(game_state.local_player_id)
         if not player:
             return
 
-        bar = pygame.Surface((self.screen_w, self.resource_bar_height), pygame.SRCALPHA)
-        bar.fill((0, 0, 0, 180))
-        surface.blit(bar, (0, 0))
+        def resource_card(rect, icon_name, label, amount, accent):
+            card = pygame.Surface(rect.size, pygame.SRCALPHA)
+            pygame.draw.rect(card, (10, 23, 35, 220), card.get_rect(), border_radius=8)
+            pygame.draw.rect(card, (*accent, 155), card.get_rect(), 1, border_radius=8)
+            pygame.draw.rect(card, (*accent, 210), (0, 9, 3, max(1, rect.height - 18)), border_radius=2)
+            surface.blit(card, rect.topleft)
+            glyph = get_icon(icon_name, 19, accent)
+            tx = rect.x + 13
+            if glyph is not None:
+                surface.blit(glyph, (tx, rect.y + 11))
+                tx += glyph.get_width() + 7
+            caption = self.font_small.render(label.upper(), True, MUTED)
+            value = self.font_medium.render(str(amount), True, COLOR_UI_TEXT)
+            surface.blit(caption, (tx, rect.y + 7))
+            surface.blit(value, (tx, rect.y + 24))
 
-        x = 20
-        icon_size = 18
+        x = 14
+        card_w, card_h = 132, 49
+        resource_card(pygame.Rect(x, 10, card_w, card_h), 'pickaxe',
+                      t('hud.resource_titan'), int(player.titan), COLOR_TITAN_ORE)
+        x += card_w + 8
+        resource_card(pygame.Rect(x, 10, card_w, card_h), 'zap',
+                      t('hud.resource_plasma'), int(player.plasma), COLOR_PLASMA_GEYSER)
+        x += card_w + 8
+        supply_color = MINT if player.current_supply < player.max_supply else COLOR_UI_DANGER
+        resource_card(pygame.Rect(x, 10, 146, card_h), 'users',
+                      t('hud.resource_supply'),
+                      f"{player.current_supply} / {player.max_supply}", supply_color)
 
-        # Титан
-        titan_icon = get_icon('pickaxe', icon_size, COLOR_TITAN_ORE)
-        titan_text = self.font_medium.render(
-            t('hud.titan', amount=int(player.titan)), True, COLOR_TITAN_ORE
-        )
-        if titan_icon is not None:
-            surface.blit(titan_icon, (x, self._row_icon_y(titan_icon, titan_text)))
-            x += titan_icon.get_width() + 6
-        surface.blit(titan_text, (x, 6))
-        x += titan_text.get_width() + 24
-
-        # Плазма
-        plasma_icon = get_icon('zap', icon_size, COLOR_PLASMA_GEYSER)
-        plasma_text = self.font_medium.render(
-            t('hud.plasma', amount=int(player.plasma)), True, COLOR_PLASMA_GEYSER
-        )
-        if plasma_icon is not None:
-            surface.blit(plasma_icon, (x, self._row_icon_y(plasma_icon, plasma_text)))
-            x += plasma_icon.get_width() + 6
-        surface.blit(plasma_text, (x, 6))
-        x += plasma_text.get_width() + 24
-
-        # Supply
-        supply_color = COLOR_UI_TEXT if player.current_supply < player.max_supply else COLOR_UI_DANGER
-        supply_icon = get_icon('users', icon_size, supply_color)
-        supply_text = self.font_medium.render(
-            f"{player.current_supply} / {player.max_supply} ({player.supply_cap})",
-            True, supply_color
-        )
-        if supply_icon is not None:
-            surface.blit(supply_icon, (x, self._row_icon_y(supply_icon, supply_text)))
-            x += supply_icon.get_width() + 6
-        surface.blit(supply_text, (x, 6))
-        x += supply_text.get_width() + 24
-
-        # Время игры
+        # Status chip on the right keeps the timer visible without competing with
+        # the command cards; FPS remains available as a secondary diagnostic.
         game_time = int(game_state.game_time)
-        minutes = game_time // 60
-        seconds = game_time % 60
-        time_icon = get_icon('clock', icon_size, COLOR_UI_TEXT_DIM)
-        time_text = self.font_medium.render(
-            f"{minutes:02d}:{seconds:02d}", True, COLOR_UI_TEXT_DIM
-        )
-        tw = time_text.get_width()
-        if time_icon is not None:
-            surface.blit(time_icon, (self.screen_w - tw - 20 - time_icon.get_width() - 6,
-                                     self._row_icon_y(time_icon, time_text)))
-        surface.blit(time_text, (self.screen_w - tw - 20, 6))
-
-        # FPS
-        fps_text = self.font_small.render(
-            t('hud.fps', fps=int(game_state.clock.get_fps())), True, COLOR_UI_TEXT_DIM
-        )
-        surface.blit(fps_text, (self.screen_w - fps_text.get_width() - 20, 20))
+        timer_rect = pygame.Rect(self.screen_w - 155, 10, 141, 49)
+        timer = pygame.Surface(timer_rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(timer, (10, 23, 35, 220), timer.get_rect(), border_radius=8)
+        pygame.draw.rect(timer, (*CYAN, 155), timer.get_rect(), 1, border_radius=8)
+        surface.blit(timer, timer_rect.topleft)
+        clock_icon = get_icon('clock', 18, CYAN)
+        if clock_icon is not None:
+            surface.blit(clock_icon, (timer_rect.x + 13, timer_rect.y + 16))
+        minutes, seconds = divmod(game_time, 60)
+        timer_text = self.font_medium.render(f"{minutes:02d}:{seconds:02d}", True, COLOR_UI_TEXT)
+        surface.blit(timer_text, (timer_rect.x + 40, timer_rect.y + 8))
+        fps = self.font_small.render(t('hud.fps', fps=int(game_state.clock.get_fps())), True, MUTED)
+        surface.blit(fps, (timer_rect.x + 40, timer_rect.y + 28))
 
     def _render_bottom_panel(self, surface, game_state, selected_entities):
-        """Нижняя панель управления (красивая центрированная карточка)."""
+        """Wide tactical console with a dedicated selection readout and action bay."""
         opacity = int(255 * game_settings.get('ui_opacity'))
-        panel_bg = pygame.Surface((self.panel_width, self.panel_height), pygame.SRCALPHA)
-        pygame.draw.rect(panel_bg, (20, 25, 30, opacity), (0, 0, self.panel_width, self.panel_height), border_radius=12)
-        pygame.draw.rect(panel_bg, COLOR_UI_PANEL_BORDER, (0, 0, self.panel_width, self.panel_height), 2, border_radius=12)
-        surface.blit(panel_bg, (self.panel_x, self.panel_y))
+        draw_panel(surface, self.panel_rect, opacity=max(160, opacity), accent=CYAN)
+        panel_y = self.panel_y + 15
+        self.tab_rects = []
+        self.action_buttons = []
 
-        panel_y = self.panel_y + 12
+        draw_section_label(surface, self.font_small, t('hud.command_console'),
+                           self.panel_x + 18, panel_y, icon='terminal', color=CYAN,
+                           rule_width=self.panel_width - 36)
+        divider_x = self.panel_x + min(238, int(self.panel_width * .28))
+        pygame.draw.line(surface, (67, 107, 134), (divider_x, panel_y + 34),
+                         (divider_x, self.panel_rect.bottom - 16), 1)
 
         if not selected_entities:
-            self.action_buttons = []
-            self.tab_rects = []
-            text = self.font_medium.render(t('hud.no_selection'), True, COLOR_UI_TEXT_DIM)
-            surface.blit(text, (self.panel_x + self.panel_width // 2 - text.get_width() // 2, panel_y + 30))
+            self._render_empty_console(surface, panel_y, divider_x)
         elif len(selected_entities) == 1:
-            # Информация об одном юните/здании
-            self._render_single_info(surface, selected_entities[0], panel_y, game_state)
+            self._render_single_info(surface, selected_entities[0], panel_y + 40, game_state)
         else:
-            # Группа юнитов
-            self._render_group_info(surface, selected_entities, panel_y)
+            self._render_group_info(surface, selected_entities, panel_y + 40)
+
+    def _render_empty_console(self, surface, panel_y, divider_x):
+        icon = get_icon('mouse-pointer', 28, MUTED)
+        if icon is not None:
+            surface.blit(icon, (self.panel_x + 23, panel_y + 49))
+        title = self.font_medium.render(t('hud.no_selection'), True, COLOR_UI_TEXT)
+        hint_one = self.font_small.render(t('hud.no_selection_hint_line1'), True, MUTED)
+        hint_two = self.font_small.render(t('hud.no_selection_hint_line2'), True, MUTED)
+        surface.blit(title, (self.panel_x + 60, panel_y + 46))
+        surface.blit(hint_one, (self.panel_x + 60, panel_y + 71))
+        surface.blit(hint_two, (self.panel_x + 60, panel_y + 88))
+
+        # Always-visible control reminders replace a large area of dead UI while
+        # avoiding clickable pseudo-controls.
+        tips = [
+            ('mouse-pointer', t('hud.tip_select'), CYAN),
+            ('crosshair', t('hud.tip_attack'), AMBER),
+            ('message-square', t('hud.tip_chat'), MINT),
+        ]
+        available = self.panel_rect.right - divider_x - 24
+        width = max(110, (available - 16) // 3)
+        for i, (icon_name, text, accent) in enumerate(tips):
+            rect = pygame.Rect(divider_x + 17 + i * (width + 8), panel_y + 47,
+                               width, 54)
+            bg = pygame.Surface(rect.size, pygame.SRCALPHA)
+            pygame.draw.rect(bg, (16, 34, 49, 190), bg.get_rect(), border_radius=7)
+            pygame.draw.rect(bg, (*accent, 130), bg.get_rect(), 1, border_radius=7)
+            surface.blit(bg, rect.topleft)
+            glyph = get_icon(icon_name, 17, accent)
+            if glyph is not None:
+                surface.blit(glyph, (rect.x + 10, rect.y + 10))
+            tip = self.font_small.render(text, True, COLOR_UI_TEXT)
+            surface.blit(tip, (rect.x + 10, rect.y + 30))
 
     @staticmethod
     def _row_icon_y(icon, text_surf, text_y=6):
@@ -235,253 +255,226 @@ class HUD:
         return text_y + (text_surf.get_height() - icon.get_height()) // 2
 
     def _draw_action_button(self, surface, rect, temp, icon_name, can_afford):
-        """Кнопка здания/юнита: иконка по центру, имя сверху, цена снизу."""
-        bg_color = temp.color if can_afford else (60, 60, 60)
-        pygame.draw.rect(surface, bg_color, rect, border_radius=6)
-        pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=6)
+        """Compact production/build card with cost, icon and a crisp affordability state."""
+        hovered = rect.collidepoint(pygame.mouse.get_pos()) and can_afford
+        accent = temp.color if can_afford else (83, 91, 99)
+        base = (26, 43, 57) if can_afford else (32, 37, 42)
+        card = pygame.Surface(rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(card, (*base, 242), card.get_rect(), border_radius=7)
+        pygame.draw.rect(card, (*accent, 235 if hovered else 150), card.get_rect(), 1, border_radius=7)
+        pygame.draw.rect(card, (*accent, 190), (0, 6, 3, rect.height - 12), border_radius=2)
+        if hovered:
+            pygame.draw.rect(card, (*accent, 32), (3, 3, rect.width - 6, rect.height - 6), border_radius=5)
+        surface.blit(card, rect.topleft)
 
-        display_name = t_building(temp.name) if getattr(temp, 'is_building', False) \
-            else t_unit(temp.name)
-        name_text = self.font_small.render(display_name[:7], True, COLOR_UI_TEXT)
-        surface.blit(name_text, (rect.centerx - name_text.get_width() // 2, rect.y + 2))
+        display_name = t_building(temp.name) if getattr(temp, 'is_building', False) else t_unit(temp.name)
+        # Cards are deliberately icon-first.  Shorten labels by measured width,
+        # not by a magic character count, so Cyrillic stays inside its target.
+        short_name = display_name
+        name_text = self.font_small.render(short_name, True,
+                                           COLOR_UI_TEXT if can_afford else MUTED)
+        while name_text.get_width() > rect.width - 6 and len(short_name) > 2:
+            short_name = short_name[:-1]
+            name_text = self.font_small.render(short_name + '…', True,
+                                               COLOR_UI_TEXT if can_afford else MUTED)
+        surface.blit(name_text, (rect.centerx - name_text.get_width() // 2, rect.y + 4))
 
-        icon_color = COLOR_UI_TEXT if can_afford else (150, 150, 150)
-        icon = get_icon(icon_name, 22, icon_color)
+        icon = get_icon(icon_name, 21, COLOR_UI_TEXT if can_afford else MUTED)
         if icon is not None:
-            # Свободная зона между подписью сверху и ценой снизу
-            top = rect.y + 2 + name_text.get_height()
-            bottom = rect.bottom - 16
-            mid = (top + bottom) // 2
-            surface.blit(icon, (rect.centerx - icon.get_width() // 2,
-                                mid - icon.get_height() // 2))
+            surface.blit(icon, (rect.centerx - icon.get_width() // 2, rect.y + 21))
 
-        # Цена: маленькая иконка титана + число в правом нижнем углу
-        cost_text = self.font_small.render(f"{temp.cost_titan}", True, COLOR_TITAN_ORE)
-        cost_icon = get_icon('pickaxe', 11, COLOR_TITAN_ORE)
-        cx = rect.right - cost_text.get_width() - 4
+        cost_text = self.font_small.render(str(temp.cost_titan), True,
+                                           COLOR_TITAN_ORE if can_afford else MUTED)
+        cost_icon = get_icon('pickaxe', 10, COLOR_TITAN_ORE if can_afford else MUTED)
+        cx = rect.centerx - (cost_text.get_width() + (cost_icon.get_width() + 2 if cost_icon else 0)) // 2
         if cost_icon is not None:
-            cx -= cost_icon.get_width() + 2
             surface.blit(cost_icon, (cx, rect.bottom - 15))
             cx += cost_icon.get_width() + 2
         surface.blit(cost_text, (cx, rect.bottom - 16))
 
     def _render_build_tabs(self, surface, game_state, panel_y, start_x=None):
-        """Вкладки строительства."""
+        """Build categories and cards in the right-side action bay."""
         if start_x is None:
-            start_x = self.panel_x + 15
+            start_x = self.panel_x + min(260, int(self.panel_width * .30))
         self.tab_rects = []
         tab_x = start_x
-        tab_width = 100
-        tab_height = 26
-
-        # Иконки категорий вкладок
+        available = self.panel_rect.right - start_x - 18
+        tab_width = max(72, min(108, (available - 12) // 4))
+        tab_height = 27
         category_icons = {
-            'economy': 'home',
-            'production': 'swords',
-            'research': 'flask-conical',
-            'defense': 'shield',
+            'economy': 'home', 'production': 'swords',
+            'research': 'flask-conical', 'defense': 'shield',
         }
 
         for i, tab_name in enumerate(self.build_tabs):
             rect = pygame.Rect(tab_x + i * (tab_width + 4), panel_y, tab_width, tab_height)
             self.tab_rects.append(rect)
-
-            active = (i == self.current_tab)
-            color = COLOR_UI_ACCENT if active else COLOR_UI_PANEL
-            pygame.draw.rect(surface, color, rect, border_radius=6)
-            pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=6)
-
-            # Иконка категории + название
-            cat = self.build_tab_keys[i] if i < len(self.build_tab_keys) else ''
+            active = i == self.current_tab
+            bg = (18, 111, 187) if active else (25, 43, 59)
+            pygame.draw.rect(surface, bg, rect, border_radius=6)
+            pygame.draw.rect(surface, CYAN if active else (65, 98, 123), rect, 1, border_radius=6)
+            cat = self.build_tab_keys[i]
             tab_icon = get_icon(category_icons.get(cat, 'layout'), 12,
-                                COLOR_UI_TEXT if active else COLOR_UI_TEXT_DIM)
-            text = self.font_small.render(tab_name, True, COLOR_UI_TEXT)
-            tx = rect.x + 4
+                                COLOR_UI_TEXT if active else MUTED)
+            text = self.font_small.render(tab_name, True, COLOR_UI_TEXT if active else MUTED)
+            tw = text.get_width() + (tab_icon.get_width() + 4 if tab_icon else 0)
+            tx = rect.centerx - tw // 2
             if tab_icon is not None:
-                surface.blit(tab_icon, (tx, rect.y + (tab_height - tab_icon.get_height()) // 2))
+                surface.blit(tab_icon, (tx, rect.centery - tab_icon.get_height() // 2))
                 tx += tab_icon.get_width() + 4
-            surface.blit(text, (tx, rect.y + 5))
+            surface.blit(text, (tx, rect.centery - text.get_height() // 2))
 
-        # Кнопки зданий текущей вкладки
         self.action_buttons = []
-        category = self.build_tab_keys[self.current_tab]
-        buildings = ALL_BUILDINGS.get(category, [])
-
-        btn_y = panel_y + 36
-        btn_x = start_x
-
+        buildings = ALL_BUILDINGS.get(self.build_tab_keys[self.current_tab], [])
+        btn_y, btn_x = panel_y + 37, start_x
         player = game_state.players.get(game_state.local_player_id)
-
         for i, building_class in enumerate(buildings):
             temp = building_class(0, 0)
             rect = pygame.Rect(btn_x + i * (self.button_size + self.button_margin),
                                btn_y, self.button_size, self.button_size)
-
+            if rect.right > self.panel_rect.right - 14:
+                break
             can_afford = True
             if player:
                 cost_mult = player.get_upgrade_bonus('building_cost', 1.0)
-                can_afford = player.can_afford(
-                    int(temp.cost_titan * cost_mult),
-                    int(temp.cost_plasma * cost_mult)
-                )
-
+                can_afford = player.can_afford(int(temp.cost_titan * cost_mult),
+                                                int(temp.cost_plasma * cost_mult))
             icon_name = building_icon_name(temp)
             self._draw_action_button(surface, rect, temp, icon_name, can_afford)
-
-            self.action_buttons.append({
-                'rect': rect,
-                'building_class': building_class,
-                'icon': icon_name,
-                'enabled': can_afford,
-            })
+            self.action_buttons.append({'rect': rect, 'building_class': building_class,
+                                        'icon': icon_name, 'enabled': can_afford})
 
     def _render_single_info(self, surface, entity, panel_y, game_state):
-        """Информация об одном выделенном объекте."""
-        x = self.panel_x + 15
-
-        # Имя
+        """Selection readout left, contextual actions right."""
+        info_x = self.panel_x + 18
+        actions_x = self.panel_x + min(260, int(self.panel_width * .30))
         display_name = t_unit(entity.name) if entity.is_unit else t_building(entity.name)
-        name_text = self.font_large.render(display_name, True, COLOR_UI_TEXT)
-        surface.blit(name_text, (x, panel_y))
+        icon_name = unit_icon_name(entity) if entity.is_unit else building_icon_name(entity)
+        emblem = pygame.Rect(info_x, panel_y + 2, 42, 42)
+        pygame.draw.rect(surface, (20, 47, 64), emblem, border_radius=8)
+        pygame.draw.rect(surface, (*entity.color, 190), emblem, 1, border_radius=8)
+        glyph = get_icon(icon_name, 22, entity.color)
+        if glyph is not None:
+            surface.blit(glyph, (emblem.centerx - glyph.get_width() // 2,
+                                 emblem.centery - glyph.get_height() // 2))
+        name_text = self.font_medium.render(display_name, True, COLOR_UI_TEXT)
+        surface.blit(name_text, (info_x + 52, panel_y + 2))
 
-        # HP
-        hp_text = self.font_medium.render(
-            t('hud.hp', current=int(entity.hp), max=entity.max_hp), True, COLOR_HP_BAR_FULL
-        )
-        surface.blit(hp_text, (x, panel_y + 28))
-
-        # Щит
+        # Visual health and shield telemetry is faster to parse than two text rows.
+        meter_x = info_x + 52
+        meter_w = max(122, actions_x - meter_x - 25)
+        meter_y = panel_y + 28
+        hp_ratio = max(0.0, min(1.0, entity.hp / entity.max_hp if entity.max_hp else 0))
+        pygame.draw.rect(surface, (55, 23, 29), (meter_x, meter_y, meter_w, 7), border_radius=3)
+        pygame.draw.rect(surface, COLOR_HP_BAR_FULL, (meter_x, meter_y, int(meter_w * hp_ratio), 7), border_radius=3)
+        hp = self.font_small.render(f"{int(entity.hp)} / {int(entity.max_hp)}", True, MUTED)
+        surface.blit(hp, (meter_x, meter_y + 9))
         if entity.max_shield > 0:
-            shield_text = self.font_medium.render(
-                t('hud.shield', current=int(entity.shield), max=entity.max_shield), True, COLOR_SHIELD_BAR
-            )
-            surface.blit(shield_text, (x, panel_y + 48))
+            shield_ratio = max(0.0, min(1.0, entity.shield / entity.max_shield))
+            sy = meter_y + 27
+            pygame.draw.rect(surface, (16, 35, 58), (meter_x, sy, meter_w, 5), border_radius=2)
+            pygame.draw.rect(surface, COLOR_SHIELD_BAR, (meter_x, sy, int(meter_w * shield_ratio), 5), border_radius=2)
 
-        # Статус стройки: призрак ждёт рабочего, дальше — проценты
+        draw_section_label(surface, self.font_small, t('hud.action_bay'), actions_x,
+                           panel_y - 26, icon='panels-top-left', color=CYAN,
+                           rule_width=self.panel_rect.right - actions_x - 18)
+
         if entity.is_building and not entity.is_completed:
+            status_y = panel_y + 53
             if not getattr(entity, 'is_physical', True):
-                status_key, status_color = 'hud.awaiting_worker', (110, 255, 150)
+                status = self.font_small.render(t('hud.awaiting_worker'), True, MINT)
             else:
-                pct = int(100 * entity.construction_progress / entity.build_time) \
-                    if entity.build_time > 0 else 0
-                status_text = self.font_small.render(
-                    f"{t('hud.under_construction')} {pct}%", True, COLOR_UI_WARNING)
-                surface.blit(status_text, (x, panel_y + 68))
-                status_key = None
-            if status_key:
-                status_text = self.font_small.render(t(status_key), True, status_color)
-                surface.blit(status_text, (x, panel_y + 68))
+                pct = int(100 * entity.construction_progress / entity.build_time) if entity.build_time else 0
+                status = self.font_small.render(f"{t('hud.under_construction')} {pct}%", True, AMBER)
+            surface.blit(status, (info_x, status_y))
 
-        # Для рабочего — отображаем кнопки строительства на панели справа
         if getattr(entity, 'can_build', False) or getattr(entity, 'name', '') == 'Worker':
-            self._render_build_tabs(surface, game_state, panel_y, start_x=self.panel_x + 180)
+            self._render_build_tabs(surface, game_state, panel_y, start_x=actions_x)
             return
 
-        # Для остальных юнитов — статы
         if entity.is_unit:
-            stats_x = self.panel_x + 240
-            dmg_text = self.font_small.render(
-                t('hud.dmg_rng_spd', dmg=entity.attack_damage, rng=entity.attack_range, spd=int(entity.speed)),
-                True, COLOR_UI_TEXT_DIM
-            )
-            surface.blit(dmg_text, (stats_x, panel_y + 5))
+            stats = self.font_small.render(
+                t('hud.dmg_rng_spd', dmg=entity.attack_damage, rng=entity.attack_range,
+                  spd=int(entity.speed)), True, MUTED)
+            stance = self.font_small.render(
+                t('hud.stance', stance=t(f'stance.{entity.stance}')), True, MUTED)
+            surface.blit(stats, (actions_x, panel_y + 7))
+            surface.blit(stance, (actions_x, panel_y + 30))
 
-            stance_text = self.font_small.render(
-                t('hud.stance', stance=t(f'stance.{entity.stance}')), True, COLOR_UI_TEXT_DIM
-            )
-            surface.blit(stance_text, (stats_x, panel_y + 25))
-
-        # Для зданий — очередь производства
         if entity.is_building and entity.can_produce and entity.is_completed:
             self.action_buttons = []
-            btn_x = self.panel_x + 240
-            btn_y = panel_y + 5
-
-            if hasattr(entity, 'get_producible_units'):
-                for i, unit_class in enumerate(entity.get_producible_units()):
-                    temp = unit_class(0, 0)
-                    rect = pygame.Rect(
-                        btn_x + i * (self.button_size + self.button_margin),
-                        btn_y, self.button_size, self.button_size
-                    )
-
-                    player = game_state.players.get(game_state.local_player_id)
-                    can_afford = True
-                    if player:
-                        can_afford = player.can_afford(temp.cost_titan, temp.cost_plasma)
-                        can_afford = can_afford and (
-                            player.current_supply + temp.supply_cost <= player.max_supply
-                        )
-
-                    icon_name = unit_icon_name(temp)
-                    self._draw_action_button(surface, rect, temp, icon_name, can_afford)
-
-                    self.action_buttons.append({
-                        'rect': rect,
-                        'unit_class': unit_class,
-                        'building': entity,
-                        'icon': icon_name,
-                        'enabled': can_afford,
-                    })
-
-            # Показываем очередь производства
-            queue_y = btn_y + self.button_size + 12
-            queue_x = self.panel_x + 240
-            for i, item in enumerate(entity.production_queue):
-                unit_class = item['unit_class']
-                build_time = item['build_time']
-                elapsed = item['elapsed']
+            btn_x, btn_y = actions_x, panel_y + 1
+            for i, unit_class in enumerate(entity.get_producible_units() if hasattr(entity, 'get_producible_units') else []):
                 temp = unit_class(0, 0)
-                qr = pygame.Rect(queue_x + i * 32, queue_y, 28, 28)
-                progress = elapsed / build_time if build_time > 0 else 0
-                pygame.draw.rect(surface, (40, 40, 60), qr, border_radius=4)
-                fill_h = int(28 * progress)
-                if fill_h > 0:
-                    pygame.draw.rect(surface, COLOR_UI_ACCENT,
-                                     (qr.x, qr.bottom - fill_h, 28, fill_h), border_radius=4)
-                pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, qr, 1, border_radius=4)
-                # Иконка производимого юнита поверх прогресса
+                rect = pygame.Rect(btn_x + i * (self.button_size + self.button_margin), btn_y,
+                                   self.button_size, self.button_size)
+                if rect.right > self.panel_rect.right - 14:
+                    break
+                player = game_state.players.get(game_state.local_player_id)
+                can_afford = True
+                if player:
+                    can_afford = player.can_afford(temp.cost_titan, temp.cost_plasma) and                         player.current_supply + temp.supply_cost <= player.max_supply
+                icon_name = unit_icon_name(temp)
+                self._draw_action_button(surface, rect, temp, icon_name, can_afford)
+                self.action_buttons.append({'rect': rect, 'unit_class': unit_class,
+                                            'building': entity, 'icon': icon_name,
+                                            'enabled': can_afford})
+
+            queue_y = btn_y + self.button_size + 10
+            for i, item in enumerate(entity.production_queue[:10]):
+                temp = item['unit_class'](0, 0)
+                qr = pygame.Rect(btn_x + i * 34, queue_y, 30, 30)
+                progress = item['elapsed'] / item['build_time'] if item['build_time'] else 0
+                pygame.draw.rect(surface, (19, 38, 54), qr, border_radius=5)
+                pygame.draw.rect(surface, COLOR_UI_ACCENT,
+                                 (qr.x + 2, qr.bottom - 3, int((qr.width - 4) * progress), 2),
+                                 border_radius=1)
+                pygame.draw.rect(surface, (73, 104, 129), qr, 1, border_radius=5)
                 q_icon = get_icon(unit_icon_name(temp), 15, COLOR_UI_TEXT)
                 if q_icon is not None:
                     surface.blit(q_icon, (qr.centerx - q_icon.get_width() // 2,
                                           qr.centery - q_icon.get_height() // 2))
 
     def _render_group_info(self, surface, entities, panel_y):
-        """Информация о группе юнитов."""
+        """Group selection shown as a compact roster plus an orders reminder."""
         type_counts = {}
         for entity in entities:
-            name = entity.name
-            if name not in type_counts:
-                type_counts[name] = {
-                    'count': 0,
-                    'color': entity.color,
-                    'icon': unit_icon_name(entity) if entity.is_unit
-                    else building_icon_name(entity),
-                }
-            type_counts[name]['count'] += 1
+            data = type_counts.setdefault(entity.name, {'count': 0, 'color': entity.color,
+                'icon': unit_icon_name(entity) if entity.is_unit else building_icon_name(entity)})
+            data['count'] += 1
 
-        x = self.panel_x + 15
-        y = panel_y
-
-        header = self.font_medium.render(
-            t('hud.selected', count=len(entities)), True, COLOR_UI_TEXT
-        )
-        surface.blit(header, (x, y))
-        y += 24
-
-        for name, data in type_counts.items():
-            text = self.font_small.render(
-                f"{name}: {data['count']}", True, COLOR_UI_TEXT_DIM
-            )
-            type_icon = get_icon(data.get('icon', 'layout'), 12, COLOR_UI_TEXT_DIM)
-            if type_icon is not None:
-                surface.blit(type_icon, (x, y + (text.get_height() - type_icon.get_height()) // 2))
-            else:
-                pygame.draw.rect(surface, data['color'], (x, y + 2, 10, 10))
-            surface.blit(text, (x + 16, y))
+        info_x = self.panel_x + 18
+        actions_x = self.panel_x + min(260, int(self.panel_width * .30))
+        header = self.font_medium.render(t('hud.selected', count=len(entities)), True, COLOR_UI_TEXT)
+        surface.blit(header, (info_x, panel_y + 1))
+        y = panel_y + 29
+        for name, data in list(type_counts.items())[:5]:
+            glyph = get_icon(data['icon'], 13, data['color'])
+            if glyph is not None:
+                surface.blit(glyph, (info_x, y + 2))
+            label = self.font_small.render(f"{name}  × {data['count']}", True, MUTED)
+            surface.blit(label, (info_x + 19, y))
             y += 18
-            if y > self.panel_y + self.panel_height - 20:
-                break
+
+        draw_section_label(surface, self.font_small, t('hud.orders'), actions_x,
+                           panel_y - 26, icon='route', color=CYAN,
+                           rule_width=self.panel_rect.right - actions_x - 18)
+        cards = [
+            ('move', t('hud.order_move'), CYAN),
+            ('crosshair', t('hud.order_attack'), AMBER),
+            ('shield', t('hud.order_stance'), MINT),
+        ]
+        space = self.panel_rect.right - actions_x - 18
+        width = max(104, (space - 14) // 3)
+        for i, (icon_name, label, accent) in enumerate(cards):
+            rect = pygame.Rect(actions_x + i * (width + 7), panel_y + 4, width, 52)
+            pygame.draw.rect(surface, (17, 35, 50), rect, border_radius=7)
+            pygame.draw.rect(surface, (*accent, 145), rect, 1, border_radius=7)
+            glyph = get_icon(icon_name, 17, accent)
+            if glyph is not None:
+                surface.blit(glyph, (rect.x + 10, rect.y + 10))
+            text = self.font_small.render(label, True, COLOR_UI_TEXT)
+            surface.blit(text, (rect.x + 10, rect.y + 30))
 
     def _render_upgrade_slots(self, surface, game_state):
         """Слоты активных улучшений."""
@@ -489,8 +482,8 @@ class HUD:
         if not player:
             return
 
-        slot_x = self.screen_w - (UPGRADE_SLOTS * (self.upgrade_slot_size + 5)) - 10
-        slot_y = self.resource_bar_height + 5
+        slot_x = self.screen_w - 171 - (UPGRADE_SLOTS * (self.upgrade_slot_size + 5))
+        slot_y = 10
 
         for i in range(UPGRADE_SLOTS):
             rect = pygame.Rect(slot_x + i * (self.upgrade_slot_size + 5),
@@ -545,8 +538,8 @@ class HUD:
     def resize(self, screen_w, screen_h):
         self.screen_w = screen_w
         self.screen_h = screen_h
-        self.panel_width = max(520, min(680, screen_w - 440)) if screen_w >= 900 else max(350, screen_w - 240)
-        self.panel_x = (screen_w - self.panel_width) // 2
+        self.panel_width = (screen_w - 250) if screen_w >= 900 else max(350, screen_w - 30)
+        self.panel_x = 230 if screen_w >= 900 else (screen_w - self.panel_width) // 2
         self.panel_y = screen_h - self.panel_height - 10
         self.panel_rect = pygame.Rect(
             self.panel_x, self.panel_y,
