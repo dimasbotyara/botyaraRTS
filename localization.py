@@ -30,6 +30,40 @@ TRANSLATIONS = {
         'en': 'Quit',
         'ru': 'Выход',
     },
+    'menu.kicker': {
+        'en': 'TACTICAL COMMAND INTERFACE // 01',
+        'ru': 'ТАКТИЧЕСКИЙ КОМАНДНЫЙ ИНТЕРФЕЙС // 01',
+    },
+    'menu.command_deck': {
+        'en': 'COMMAND DECK',
+        'ru': 'КОМАНДНЫЙ ПУЛЬТ',
+    },
+    'menu.command_hint': {
+        'en': 'Select an operation to continue',
+        'ru': 'Выберите операцию, чтобы продолжить',
+    },
+    'menu.briefing': {
+        'en': 'OPERATIONS BRIEFING',
+        'ru': 'ОПЕРАТИВНАЯ СВОДКА',
+    },
+    'menu.hero_title': {
+        'en': 'COMMAND THE FRONTIER',
+        'ru': 'КОМАНДУЙТЕ РУБЕЖОМ',
+    },
+    'menu.hero_copy': {
+        'en': 'Build, adapt and outmaneuver across a living battlefield.',
+        'ru': 'Стройте, адаптируйтесь и переигрывайте врага на живом поле боя.',
+    },
+    'menu.stat_ai': {'en': 'AI doctrines', 'ru': 'Доктрины ИИ'},
+    'menu.stat_ai_value': {'en': '09 available', 'ru': '09 доступно'},
+    'menu.stat_network': {'en': 'LAN link', 'ru': 'LAN-канал'},
+    'menu.stat_network_value': {'en': 'Lockstep', 'ru': 'Lockstep'},
+    'menu.stat_upgrade': {'en': 'Upgrades', 'ru': 'Улучшения'},
+    'menu.stat_upgrade_value': {'en': 'Roguelite', 'ru': 'Рогалик'},
+    'menu.quick_start': {
+        'en': 'ENTER  ·  QUICK DEPLOY',
+        'ru': 'ENTER  ·  БЫСТРЫЙ СТАРТ',
+    },
 
     # ============================
     # CREATE MATCH SCREEN
@@ -74,6 +108,37 @@ TRANSLATIONS = {
         'en': 'Random',
         'ru': 'Случайно',
     },
+    'create.overline': {
+        'en': 'MISSION LOADOUT // SOLO OPERATION',
+        'ru': 'КОМПЛЕКТАЦИЯ МИССИИ // ОДИНОЧНАЯ ОПЕРАЦИЯ',
+    },
+    'create.mission': {
+        'en': 'MISSION 01  ·  READY TO CONFIGURE',
+        'ru': 'МИССИЯ 01  ·  ГОТОВА К НАСТРОЙКЕ',
+    },
+    'create.parameters': {
+        'en': 'BATTLE PARAMETERS',
+        'ru': 'ПАРАМЕТРЫ БИТВЫ',
+    },
+    'create.briefing': {
+        'en': 'DEPLOYMENT BRIEFING',
+        'ru': 'СВОДКА РАЗВЁРТЫВАНИЯ',
+    },
+    'create.preview': {
+        'en': 'SECTOR PREVIEW',
+        'ru': 'ПРЕДПРОСМОТР СЕКТОРА',
+    },
+    'create.briefing_copy': {
+        'en': 'Procedural theatre, balanced spawns.',
+        'ru': 'Процедурный театр, сбалансированные спавны.',
+    },
+    'create.summary_opponents': {'en': 'Hostile forces', 'ru': 'Вражеские силы'},
+    'create.summary_map': {'en': 'Combat zone', 'ru': 'Зона боя'},
+    'create.summary_economy': {'en': 'Supply cache', 'ru': 'Стартовый запас'},
+    'create.ready_hint': {
+        'en': 'LOADOUT VERIFIED  ·  {opponents} AI OPPONENT(S) ASSIGNED',
+        'ru': 'КОМПЛЕКТАЦИЯ ПРОВЕРЕНА  ·  НАЗНАЧЕНО ИИ: {opponents}',
+    },
 
     # Значения настроек матча
     'mapsize.small': {'en': 'Small', 'ru': 'Малая'},
@@ -109,6 +174,8 @@ TRANSLATIONS = {
     # МУЛЬТИПЛЕЕР И ЛОББИ
     # ============================
     'mp.title': {'en': 'Multiplayer', 'ru': 'Мультиплеер'},
+    'mp.identity': {'en': 'COMMANDER IDENTITY', 'ru': 'ПРОФИЛЬ КОМАНДИРА'},
+    'mp.connection': {'en': 'NETWORK UPLINK', 'ru': 'СЕТЕВОЕ ПОДКЛЮЧЕНИЕ'},
     'mp.name': {'en': 'Your name', 'ru': 'Ваше имя'},
     'mp.color': {'en': 'Color', 'ru': 'Цвет'},
     'mp.address': {'en': "Host address (IP:port)", 'ru': 'Адрес хоста (IP:порт)'},
@@ -780,6 +847,30 @@ TRANSLATIONS = {
         'en': 'FPS: {fps}',
         'ru': 'FPS: {fps}',
     },
+    'hud.resource_titan': {'en': 'Titan', 'ru': 'Титан'},
+    'hud.resource_plasma': {'en': 'Plasma', 'ru': 'Плазма'},
+    'hud.resource_supply': {'en': 'Supply', 'ru': 'Лимит'},
+    'hud.command_console': {'en': 'COMMAND CONSOLE', 'ru': 'КОМАНДНАЯ КОНСОЛЬ'},
+    'hud.action_bay': {'en': 'ACTION BAY', 'ru': 'ПАНЕЛЬ ДЕЙСТВИЙ'},
+    'hud.no_selection_hint': {
+        'en': 'Select a unit or structure to issue orders.',
+        'ru': 'Выделите юнит или постройку, чтобы отдавать приказы.',
+    },
+    'hud.no_selection_hint_line1': {
+        'en': 'Select a unit or structure',
+        'ru': 'Выделите юнит или постройку',
+    },
+    'hud.no_selection_hint_line2': {
+        'en': 'to issue orders.',
+        'ru': 'чтобы отдавать приказы.',
+    },
+    'hud.tip_select': {'en': 'LMB  SELECT', 'ru': 'ЛКМ  ВЫБРАТЬ'},
+    'hud.tip_attack': {'en': 'A  ATTACK-MOVE', 'ru': 'A  АТАКА-МУВ'},
+    'hud.tip_chat': {'en': 'ENTER  COMMS', 'ru': 'ENTER  ЧАТ'},
+    'hud.orders': {'en': 'SQUAD ORDERS', 'ru': 'ПРИКАЗЫ ОТРЯДУ'},
+    'hud.order_move': {'en': 'RMB  MOVE', 'ru': 'ПКМ  ДВИЖЕНИЕ'},
+    'hud.order_attack': {'en': 'A  ENGAGE', 'ru': 'A  АТАКА'},
+    'hud.order_stance': {'en': 'T  STANCE', 'ru': 'T  СТОЙКА'},
 
     # ============================
     # UPGRADE PICKER

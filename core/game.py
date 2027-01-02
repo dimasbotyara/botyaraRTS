@@ -22,7 +22,10 @@ from ui.hud import HUD
 from ui.upgrade_picker import UpgradePicker
 from ui.chat import ChatSystem
 from ui.ping_system import PingSystem
-from ui.widgets import Button, draw_chip_row, draw_spinner, draw_panel
+from ui.widgets import (
+    Button, draw_chip_row, draw_spinner, draw_panel, draw_background,
+    draw_section_label, draw_stat_pill, CYAN, MINT, AMBER, MUTED,
+)
 from ui.icons import get_icon, draw_icon_text, draw_icon_at
 from entities.building import Headquarters, SupplyDepot
 from entities.worker import Worker
@@ -442,135 +445,156 @@ class Game:
                 if event.button == 1:
                     self._handle_menu_click(event.pos)
 
-    def _handle_menu_click(self, pos):
-        x, y = pos
-        cx = self.screen_w // 2
-        btn_w = 340
-        btn_h = 58
-        start_y = self.screen_h // 2 - 60
+    def _menu_action_rects(self):
+        """One source of truth for the menu layout and its click targets."""
+        nav_w = max(340, min(410, int(self.screen_w * .31)))
+        nav_x = max(38, int(self.screen_w * .085))
+        nav_y = max(142, int(self.screen_h * .20))
+        button_x = nav_x + 24
+        button_w = nav_w - 48
+        button_h = 54
+        first_y = nav_y + 130
+        return [pygame.Rect(button_x, first_y + i * 64, button_w, button_h)
+                for i in range(4)]
 
+    def _handle_menu_click(self, pos):
         actions = [
             self._open_create_match,
             self._start_lobby,
             self._open_settings,
             self._quit,
         ]
-
-        for i, action in enumerate(actions):
-            rect = pygame.Rect(cx - btn_w // 2, start_y + i * 74, btn_w, btn_h)
-            if rect.collidepoint(x, y):
+        for rect, action in zip(self._menu_action_rects(), actions):
+            if rect.collidepoint(pos):
                 action()
                 break
 
     def _render_menu(self):
-        self.screen.fill(COLOR_BG)
-
-        # Анимированный фон — звёздное поле
+        """Command-deck home screen rather than a stack of isolated buttons."""
+        draw_background(self.screen, self.menu_time)
         self._render_starfield()
-
-        # Сообщение о разрыве сетевого матча
-        if self._mp_disconnect_msg:
-            msg = self.menu_font_medium.render(self._mp_disconnect_msg, True,
-                                               COLOR_UI_WARNING)
-            self.screen.blit(msg, (self.screen_w // 2 - msg.get_width() // 2, 170))
-            self._mp_disconnect_msg = None
-
-        cx = self.screen_w // 2
-
-        # === Заголовок с неоновым свечением и иконкой ===
-        title_text = "botyaraRTS"
-        glow_intensity = int((math.sin(self.menu_time * 2) + 1) * 20 + 10)
-        title_surf = self.menu_font_title.render(title_text, True, (0, 200, 255))
-        t_rect = title_surf.get_rect(center=(cx, 84))
-
-        # Мягкое свечение заголовка (два слоя)
-        for blur_alpha, bcolor in ((28, (0, 120 + glow_intensity, 220)),
-                                   (45, (0, 180 + glow_intensity, 255))):
-            glow_surf = self.menu_font_title.render(title_text, True, bcolor)
-            g_rect = glow_surf.get_rect(center=(cx, 84))
-            for dx, dy in ((0, 0), (3, 3), (-2, 2), (2, -2)):
-                tmp = glow_surf.copy()
-                tmp.set_alpha(blur_alpha)
-                self.screen.blit(tmp, (g_rect.x + dx, g_rect.y + dy))
-
-        # Иконка-акцент слева от заголовка
-        logo_icon = get_icon('gamepad-2', 40, (0, 200, 255))
-        if logo_icon is not None:
-            icon_x = t_rect.x - logo_icon.get_width() - 16
-            self.screen.blit(logo_icon, (icon_x, t_rect.centery - logo_icon.get_height() // 2))
-
-        # Тень + основной текст заголовка
-        shadow = self.menu_font_title.render(title_text, True, (0, 40, 80))
-        self.screen.blit(shadow, (t_rect.x + 3, t_rect.y + 3))
-        self.screen.blit(title_surf, t_rect)
-
-        # Подзаголовок
-        sub = self.menu_font_small.render(
-            t('menu.subtitle'), True, COLOR_UI_TEXT_DIM
-        )
-        self.screen.blit(sub, (cx - sub.get_width() // 2, 132))
-
-        # Линия-разделитель с иконкой по центру
-        line_w = 320
-        line_y = 164
-        pygame.draw.line(self.screen, (0, 100, 150),
-                         (cx - line_w // 2, line_y), (cx - 14, line_y), 1)
-        pygame.draw.line(self.screen, (0, 100, 150),
-                         (cx + 14, line_y), (cx + line_w // 2, line_y), 1)
-        divider_icon = get_icon('swords', 16, (0, 130, 190))
-        if divider_icon is not None:
-            self.screen.blit(divider_icon, (cx - divider_icon.get_width() // 2,
-                                            line_y - divider_icon.get_height() // 2))
-
-        # === Кнопки с иконками ===
-        btn_w = 340
-        btn_h = 58
-        start_y = self.screen_h // 2 - 60
         mouse_pos = pygame.mouse.get_pos()
+        w, h = self.screen_w, self.screen_h
+
+        # Masthead: the identity remains visible without monopolising the screen.
+        mast_x = max(38, int(w * .085))
+        mast_y = 42
+        overline = self.menu_font_small.render(t('menu.kicker'), True, CYAN)
+        self.screen.blit(overline, (mast_x, mast_y))
+        title = self.menu_font_title.render('BOTYARA', True, COLOR_UI_TEXT)
+        self.screen.blit(title, (mast_x, mast_y + 21))
+        rts = self.menu_font_title.render('RTS', True, CYAN)
+        self.screen.blit(rts, (mast_x + title.get_width() + 15, mast_y + 21))
+        strap = self.menu_font_small.render(t('menu.subtitle'), True, MUTED)
+        self.screen.blit(strap, (mast_x + 2, mast_y + 92))
+        pygame.draw.line(self.screen, (*CYAN, 185), (mast_x, mast_y + 122),
+                         (mast_x + 318, mast_y + 122), 2)
+        pygame.draw.line(self.screen, (110, 150, 180), (mast_x + 330, mast_y + 122),
+                         (mast_x + 430, mast_y + 122), 1)
+
+        # Left: a clear control deck.  The active launch action is deliberately
+        # stronger than secondary navigation, useful for both mouse and glance.
+        nav_w = max(340, min(410, int(w * .31)))
+        nav_x = mast_x
+        nav_y = max(142, int(h * .20))
+        nav_h = 408
+        nav_rect = pygame.Rect(nav_x, nav_y, nav_w, min(nav_h, h - nav_y - 70))
+        draw_panel(self.screen, nav_rect, accent=CYAN)
+        draw_section_label(self.screen, self.menu_font_small, t('menu.command_deck'),
+                           nav_x + 24, nav_y + 20, icon='terminal', color=CYAN,
+                           rule_width=nav_w - 48)
+        nav_hint = self.menu_font_small.render(t('menu.command_hint'), True, MUTED)
+        self.screen.blit(nav_hint, (nav_x + 24, nav_y + 57))
 
         items = [
-            (t('menu.singleplayer'), 'play', (0, 120, 200)),
-            (t('menu.multiplayer'), 'globe', (0, 100, 160)),
-            (t('menu.settings'), 'settings', (80, 80, 100)),
-            (t('menu.quit'), 'power', (120, 40, 40)),
+            (t('menu.singleplayer'), 'play', 'accent'),
+            (t('menu.multiplayer'), 'network', 'neutral'),
+            (t('menu.settings'), 'settings', 'neutral'),
+            (t('menu.quit'), 'power', 'danger'),
         ]
+        for rect, (label, icon, kind) in zip(self._menu_action_rects(), items):
+            button = Button(rect, label, self.menu_font_medium, kind=kind,
+                            border_radius=8, icon=icon)
+            button.draw(self.screen, mouse_pos)
+            # The deck header already explains each destination; leaving the
+            # controls themselves single-line keeps the four actions scannable.
 
-        for i, (label, icon_name, btn_color) in enumerate(items):
-            rect = pygame.Rect(cx - btn_w // 2, start_y + i * 74, btn_w, btn_h)
-            hovered = rect.collidepoint(mouse_pos)
-            # Плавное появление: первый кадр может быть выше
-            hover_amt = 1.0 if hovered else 0.0
+        # Right: a non-interactive tactical briefing gives the landing screen a
+        # destination and tells new players what kind of RTS they are entering.
+        hero_x = nav_rect.right + max(38, int(w * .065))
+        hero_y = max(136, int(h * .17))
+        hero_w = max(360, w - hero_x - max(38, int(w * .075)))
+        hero_h = min(max(390, int(h * .60)), h - hero_y - 70)
+        hero = pygame.Rect(hero_x, hero_y, hero_w, hero_h)
+        draw_panel(self.screen, hero, opacity=205, accent=(79, 189, 255))
+        draw_section_label(self.screen, self.menu_font_small, t('menu.briefing'),
+                           hero.x + 26, hero.y + 21, icon='radar', color=CYAN,
+                           rule_width=hero.width - 52)
 
-            # Фон кнопки
-            bg_color = brighten_color(btn_color, 30 * hover_amt) if hovered else btn_color
-            pygame.draw.rect(self.screen, bg_color, rect, border_radius=10)
+        # Radar / planet vignette made from geometry, therefore always sharp.
+        radar_h = max(148, min(202, hero.height // 2 - 18))
+        radar = pygame.Surface((hero.width - 52, radar_h), pygame.SRCALPHA)
+        rx, ry = int(radar.get_width() * .72), int(radar.get_height() * .50)
+        outer = min(104, radar_h // 2 - 8)
+        for radius, alpha in ((outer, 22), (int(outer * .72), 31), (int(outer * .45), 43)):
+            pygame.draw.circle(radar, (0, 147, 255, alpha), (rx, ry), radius)
+        core = max(34, int(outer * .48))
+        pygame.draw.circle(radar, (14, 59, 92, 220), (rx, ry), core)
+        pygame.draw.circle(radar, (69, 193, 255, 150), (rx, ry), core, 2)
+        for r in (max(18, int(outer * .22)), core, int(outer * .72), outer):
+            pygame.draw.circle(radar, (79, 205, 255, 50), (rx, ry), r, 1)
+        pygame.draw.line(radar, (106, 232, 255, 110), (rx - outer - 12, ry), (rx + outer + 12, ry), 1)
+        pygame.draw.line(radar, (106, 232, 255, 80), (rx, ry - outer - 8), (rx, ry + outer + 8), 1)
+        angle = self.menu_time * .9
+        ex = rx + int(math.cos(angle) * int(outer * .72))
+        ey = ry + int(math.sin(angle) * int(outer * .72))
+        pygame.draw.circle(radar, (93, 255, 187, 235), (ex, ey), 4)
+        pygame.draw.line(radar, (93, 255, 187, 140), (rx, ry), (ex, ey), 1)
+        # Fine scan lines make the panel feel alive without obscuring the copy.
+        for y in range(0, radar.get_height(), 8):
+            pygame.draw.line(radar, (180, 230, 255, 9), (0, y), (radar.get_width(), y), 1)
+        self.screen.blit(radar, (hero.x + 26, hero.y + 53))
 
-            # Обводка
-            border_color = brighten_color(btn_color, 80) if hovered else brighten_color(btn_color, 40)
-            pygame.draw.rect(self.screen, border_color, rect, 2, border_radius=10)
+        hero_title = self.menu_font_large.render(t('menu.hero_title'), True, COLOR_UI_TEXT)
+        # Russian strings are naturally wider; fit them to the briefing card
+        # instead of clipping a translated headline.
+        if hero_title.get_width() > hero.width - 56:
+            hero_title = SmartFont(38, bold=True).render(t('menu.hero_title'), True, COLOR_UI_TEXT)
+        hero_sub = self.menu_font_small.render(t('menu.hero_copy'), True, MUTED)
+        if hero_sub.get_width() > hero.width - 56:
+            hero_sub = SmartFont(15).render(t('menu.hero_copy'), True, MUTED)
+        text_x = hero.x + 28
+        text_y = hero.y + 53 + radar_h + 18
+        self.screen.blit(hero_title, (text_x, text_y))
+        self.screen.blit(hero_sub, (text_x, text_y + 40))
 
-            # Свечение при hover
-            if hovered:
-                glow = pygame.Surface((btn_w + 20, btn_h + 20), pygame.SRCALPHA)
-                pygame.draw.rect(glow, (*brighten_color(btn_color, 60), 25),
-                                 (0, 0, btn_w + 20, btn_h + 20), border_radius=14)
-                self.screen.blit(glow, (rect.x - 10, rect.y - 10))
+        card_y = text_y + 76
+        card_gap = 8
+        card_w = max(94, (hero.width - 56 - card_gap * 2) // 3)
+        cards = [
+            (t('menu.stat_ai'), t('menu.stat_ai_value'), 'brain', CYAN),
+            (t('menu.stat_network'), t('menu.stat_network_value'), 'wifi', MINT),
+            (t('menu.stat_upgrade'), t('menu.stat_upgrade_value'), 'sparkles', AMBER),
+        ]
+        for i, (label, value, icon, accent) in enumerate(cards):
+            draw_stat_pill(self.screen, pygame.Rect(text_x + i * (card_w + card_gap), card_y,
+                                                     card_w, 54),
+                           label, value, self.menu_font_small, accent=accent, icon=icon)
 
-            # Иконка + текст
-            icon_size = 22
-            icon = get_icon(icon_name, icon_size, COLOR_UI_TEXT)
-            text = self.menu_font_medium.render(label, True, COLOR_UI_TEXT)
-            ix = rect.x + 16
-            if icon is not None:
-                self.screen.blit(icon, (ix, rect.centery - icon.get_height() // 2))
-                ix += icon.get_width() + 10
-            self.screen.blit(text, (ix, rect.centery - text.get_height() // 2))
+        # Footer status replaces the lonely build string with useful affordance.
+        version = self.menu_font_small.render(t('menu.version_hint'), True, MUTED)
+        self.screen.blit(version, (mast_x, h - 37))
+        enter = self.menu_font_small.render(t('menu.quick_start'), True, COLOR_UI_TEXT_DIM)
+        self.screen.blit(enter, (w - enter.get_width() - max(38, int(w * .075)), h - 37))
 
-        # Версия и подсказки
-        ver = self.menu_font_small.render(t('menu.version_hint'),
-                                          True, COLOR_UI_TEXT_DIM)
-        self.screen.blit(ver, (cx - ver.get_width() // 2,
-                               self.screen_h - 40))
+        if self._mp_disconnect_msg:
+            banner_w = min(560, w - 80)
+            banner = pygame.Rect(w // 2 - banner_w // 2, 18, banner_w, 42)
+            draw_panel(self.screen, banner, opacity=235, accent=AMBER)
+            msg = self.menu_font_small.render(self._mp_disconnect_msg, True, AMBER)
+            self.screen.blit(msg, (banner.centerx - msg.get_width() // 2,
+                                   banner.centery - msg.get_height() // 2))
+            self._mp_disconnect_msg = None
 
     def _render_starfield(self):
         """Анимированное звёздное поле в фоне меню."""
@@ -607,7 +631,8 @@ class Game:
         self.state = STATE_CREATE_MATCH
 
     def _cm_row_y(self, i):
-        return 130 + i * 58
+        """Legacy helper retained for external UI extensions."""
+        return 130 + i * 52
 
     def _update_create_match(self, events):
         for event in events:
@@ -621,24 +646,20 @@ class Game:
 
     def _handle_create_match_click(self, pos):
         cfg = self.cm_cfg
-
-        # Кнопка Back
-        back_rect = pygame.Rect(20, 20, 120, 40)
+        back_rect = getattr(self, '_cm_back_rect', pygame.Rect(20, 20, 130, 40))
         if back_rect.collidepoint(pos):
             self.state = STATE_MENU
             return
 
-        # Кнопки (Back/Start уже учтены, здесь — виджеты ряда)
         for widget in self._cm_buttons:
             if widget.handle_click(pos):
                 return
 
-        # Чипсы
         for key, rects in self._cm_chips.items():
             for idx, rect in enumerate(rects):
                 if rect.collidepoint(pos):
                     if key == 'players':
-                        cfg['players'] = idx + 2          # 1 человек + N ИИ
+                        cfg['players'] = idx + 2
                     elif key == 'ai_difficulty':
                         cfg['ai_difficulty'] = AI_DIFFICULTY_IDS[idx]
                     elif key == 'map_size':
@@ -651,7 +672,6 @@ class Game:
                         cfg['seed'] = 0
                     return
 
-        # Спиннеры
         for key, (left, right, _value) in self._cm_spinners.items():
             if left.collidepoint(pos):
                 if key == 'ai_strategy':
@@ -669,128 +689,176 @@ class Game:
                 return
 
     def _render_create_match(self):
-        self.screen.fill(COLOR_BG)
+        """Mission loadout screen: parameters and an at-a-glance battle briefing."""
+        draw_background(self.screen, self.menu_time)
         self._render_starfield()
         cfg = self.cm_cfg
         self._cm_chips = {}
         self._cm_spinners = {}
         self._cm_buttons = []
         mouse_pos = pygame.mouse.get_pos()
+        w, h = self.screen_w, self.screen_h
 
-        cx = self.screen_w // 2
+        margin = max(34, int(w * .055))
+        content_w = min(1180, w - margin * 2)
+        content_x = (w - content_w) // 2
 
-        # === Заголовок с иконкой ===
-        head_icon = get_icon('swords', 28, (0, 200, 255))
-        title = self.menu_font_large.render(t('create.title'), True, (0, 200, 255))
-        tx = cx - title.get_width() // 2
-        title_y = 22
-        if head_icon is not None:
-            self.screen.blit(head_icon, (tx - head_icon.get_width() - 10,
-                                         title_y + (title.get_height() - head_icon.get_height()) // 2))
-        self.screen.blit(title, (tx, title_y))
-
-        # Кнопка Back с иконкой
-        back_rect = pygame.Rect(20, 20, 130, 40)
-        back = Button(back_rect, t('settings.back'), self.menu_font_small,
-                      kind='neutral', border_radius=6, icon='arrow-left')
+        # Header is purposefully left-aligned: its hierarchy matches the briefing
+        # board below and avoids the old "form floating in empty space" look.
+        self._cm_back_rect = pygame.Rect(content_x, 28, 138, 42)
+        back = Button(self._cm_back_rect, t('settings.back'), self.menu_font_small,
+                      kind='neutral', border_radius=7, icon='arrow-left')
         back.draw(self.screen, mouse_pos)
         self._cm_buttons.append(back)
+        overline = self.menu_font_small.render(t('create.overline'), True, CYAN)
+        self.screen.blit(overline, (content_x + 164, 28))
+        title = self.menu_font_large.render(t('create.title'), True, COLOR_UI_TEXT)
+        self.screen.blit(title, (content_x + 162, 46))
+        mission = self.menu_font_small.render(t('create.mission'), True, MUTED)
+        self.screen.blit(mission, (content_x + content_w - mission.get_width(), 42))
+        pygame.draw.line(self.screen, (*CYAN, 170), (content_x, 111),
+                         (content_x + content_w, 111), 1)
 
-        label_x = 78
-        chips_x = label_x + 270
-        row = 0
+        content_y = 130
+        footer_y = h - 88
+        content_h = max(412, footer_y - content_y - 18)
+        left_w = max(590, int(content_w * .62))
+        left_w = min(left_w, content_w - 300)
+        gap = 20
+        left = pygame.Rect(content_x, content_y, left_w, content_h)
+        right = pygame.Rect(left.right + gap, content_y,
+                            content_x + content_w - left.right - gap, content_h)
+        draw_panel(self.screen, left, accent=CYAN)
+        draw_panel(self.screen, right, accent=MINT)
+        draw_section_label(self.screen, self.menu_font_small, t('create.parameters'),
+                           left.x + 24, left.y + 20, icon='panels-top-left',
+                           color=CYAN, rule_width=left.width - 48)
+        draw_section_label(self.screen, self.menu_font_small, t('create.briefing'),
+                           right.x + 24, right.y + 20, icon='radar',
+                           color=MINT, rule_width=right.width - 48)
 
-        def chips(key, labels, current_idx):
-            rects, _ = draw_chip_row(self.screen, self.menu_font_small,
-                                     chips_x, self._cm_row_y(row) + 4,
-                                     labels, current_idx, mouse_pos)
+        label_x = left.x + 28
+        controls_x = left.x + min(260, int(left.width * .43))
+        row_y = left.y + 69
+        row_step = min(56, max(46, (left.height - 100) // 7))
+
+        def row_label(icon_name, text, y):
+            icon = get_icon(icon_name, 17, MUTED)
+            tx = label_x
+            if icon is not None:
+                self.screen.blit(icon, (tx, y + 6))
+                tx += icon.get_width() + 8
+            label = self.menu_font_small.render(text, True, COLOR_UI_TEXT)
+            self.screen.blit(label, (tx, y + 5))
+
+        def chips(key, labels, current_idx, y):
+            rects, _ = draw_chip_row(self.screen, self.menu_font_small, controls_x, y,
+                                     labels, current_idx, mouse_pos, height=32,
+                                     min_width=54, gap=6)
             self._cm_chips[key] = rects
 
-        def spinner(key, label_text):
-            l, r, _v = draw_spinner(self.screen, self.menu_font_small,
-                                    chips_x, self._cm_row_y(row) + 4,
-                                    label_text, width=170)
-            self._cm_spinners[key] = (l, r, _v)
+        def spinner(key, value, y):
+            l, r, v = draw_spinner(self.screen, self.menu_font_small, controls_x, y,
+                                   value, width=min(238, left.right - controls_x - 28),
+                                   height=34)
+            self._cm_spinners[key] = (l, r, v)
 
-        def row_label(icon_name, text):
-            """Строка настроек: иконка + подпись."""
-            icon = get_icon(icon_name, 20, COLOR_UI_TEXT)
-            text_surf = self.menu_font_medium.render(text, True, COLOR_UI_TEXT)
-            ix = label_x
-            if icon is not None:
-                self.screen.blit(icon, (ix, self._cm_row_y(row) + 4))
-                ix += icon.get_width() + 8
-            self.screen.blit(text_surf, (ix, self._cm_row_y(row)))
+        rows = [
+            ('users', t('create.opponents'), 'players'),
+            ('bot', t('create.difficulty'), 'ai_difficulty'),
+            ('route', t('create.strategy'), 'ai_strategy'),
+            ('map', t('create.map_size'), 'map_size'),
+            ('gem', t('create.start_resources'), 'start_resources'),
+            ('layers', t('create.resource_density'), 'resource_density'),
+            ('hash', t('create.seed'), 'seed'),
+        ]
+        for index, (icon, label, key) in enumerate(rows):
+            y = row_y + index * row_step
+            row_label(icon, label, y)
+            if key == 'players':
+                chips(key, ['1', '2', '3'], cfg['players'] - 2, y)
+            elif key == 'ai_difficulty':
+                chips(key, [t('ai.diff.' + value) for value in AI_DIFFICULTY_IDS],
+                      AI_DIFFICULTY_IDS.index(cfg['ai_difficulty'])
+                      if cfg['ai_difficulty'] in AI_DIFFICULTY_IDS else 1, y)
+            elif key == 'ai_strategy':
+                spinner(key, t('ai.strat.' + cfg.get('ai_strategy', 'random')), y)
+            elif key == 'map_size':
+                values = ['small', 'medium', 'large']
+                chips(key, [t('mapsize.' + value) for value in values],
+                      values.index(cfg['map_size']), y)
+            elif key == 'start_resources':
+                values = ['poor', 'normal', 'rich', 'mad']
+                chips(key, [t('res.' + value) for value in values],
+                      values.index(cfg['start_resources']), y)
+            elif key == 'resource_density':
+                values = ['sparse', 'normal', 'rich']
+                chips(key, [t('density.' + value) for value in values],
+                      values.index(cfg['resource_density']), y)
+            elif key == 'seed':
+                seed_val = int(cfg.get('seed') or 0)
+                spinner(key, t('create.seed_random') if seed_val == 0 else str(seed_val), y)
+                random_x = self._cm_spinners[key][1].right + 10
+                rects, _ = draw_chip_row(self.screen, self.menu_font_small, random_x, y,
+                                         [t('create.seed_random')], -1, mouse_pos,
+                                         height=32, min_width=80)
+                self._cm_chips['seed_random'] = rects
 
-        # 1. Противники
-        row_label('users', t('create.opponents'))
-        chips('players', ['1', '2', '3'], cfg['players'] - 2)
-        row += 1
+        # Briefing panel: a compact tactical preview whose values are derived from
+        # the actual loadout, eliminating guesswork before deployment.
+        map_box = pygame.Rect(right.x + 24, right.y + 61, right.width - 48,
+                              min(146, max(112, right.height // 3)))
+        map_surface = pygame.Surface(map_box.size, pygame.SRCALPHA)
+        pygame.draw.rect(map_surface, (9, 30, 43, 235), map_surface.get_rect(), border_radius=9)
+        pygame.draw.rect(map_surface, (79, 210, 174, 135), map_surface.get_rect(), 1, border_radius=9)
+        for gx in range(14, map_box.width, 24):
+            pygame.draw.line(map_surface, (64, 167, 158, 23), (gx, 0), (gx, map_box.height), 1)
+        for gy in range(12, map_box.height, 20):
+            pygame.draw.line(map_surface, (64, 167, 158, 23), (0, gy), (map_box.width, gy), 1)
+        cx, cy = map_box.width // 2, map_box.height // 2
+        pygame.draw.ellipse(map_surface, (10, 85, 99, 130), (cx - 70, cy - 34, 140, 68))
+        pygame.draw.ellipse(map_surface, (86, 235, 187, 180), (cx - 70, cy - 34, 140, 68), 1)
+        for px, py, color in ((42, cy + 18, CYAN), (map_box.width - 42, cy - 18, RED),
+                              (cx - 20, cy - 22, AMBER)):
+            pygame.draw.circle(map_surface, (*color, 230), (px, py), 5)
+            pygame.draw.circle(map_surface, (*color, 80), (px, py), 11, 1)
+        self.screen.blit(map_surface, map_box.topleft)
+        preview_label = self.menu_font_small.render(t('create.preview'), True, MINT)
+        self.screen.blit(preview_label, (map_box.x + 12, map_box.y + 10))
 
-        # 2. Сложность ИИ
-        row_label('bot', t('create.difficulty'))
-        chips('ai_difficulty',
-              [t('ai.diff.' + d) for d in AI_DIFFICULTY_IDS],
-              AI_DIFFICULTY_IDS.index(cfg['ai_difficulty'])
-              if cfg['ai_difficulty'] in AI_DIFFICULTY_IDS else 1)
-        row += 1
+        copy_y = map_box.bottom + 18
+        brief_copy = self.menu_font_small.render(t('create.briefing_copy'), True, MUTED)
+        self.screen.blit(brief_copy, (right.x + 26, copy_y))
+        stats_y = copy_y + 34
+        stat_rows = [
+            (t('create.summary_opponents'), f"{cfg['players'] - 1} AI", 'users', CYAN),
+            (t('create.summary_map'), t('mapsize.' + cfg['map_size']), 'map', MINT),
+            (t('create.summary_economy'), t('res.' + cfg['start_resources']), 'gem', AMBER),
+        ]
+        for i, (label, value, icon, color) in enumerate(stat_rows):
+            sy = stats_y + i * 42
+            glyph = get_icon(icon, 15, color)
+            if glyph is not None:
+                self.screen.blit(glyph, (right.x + 27, sy + 3))
+            key = self.menu_font_small.render(label.upper(), True, MUTED)
+            val = self.menu_font_small.render(value, True, COLOR_UI_TEXT)
+            self.screen.blit(key, (right.x + 51, sy))
+            self.screen.blit(val, (right.right - 27 - val.get_width(), sy))
+            pygame.draw.line(self.screen, (63, 98, 119), (right.x + 27, sy + 26),
+                             (right.right - 27, sy + 26), 1)
 
-        # 3. Стратегия ИИ (спиннер — вариантов много)
-        row_label('route', t('create.strategy'))
-        strat_label = t('ai.strat.' + cfg.get('ai_strategy', 'random'))
-        spinner('ai_strategy', strat_label)
-        row += 1
-
-        # 4. Размер карты
-        row_label('map', t('create.map_size'))
-        chips('map_size',
-              [t('mapsize.' + s) for s in ('small', 'medium', 'large')],
-              ['small', 'medium', 'large'].index(cfg['map_size']))
-        row += 1
-
-        # 5. Стартовые ресурсы
-        row_label('gem', t('create.start_resources'))
-        chips('start_resources',
-              [t('res.' + r) for r in ('poor', 'normal', 'rich', 'mad')],
-              ['poor', 'normal', 'rich', 'mad'].index(cfg['start_resources']))
-        row += 1
-
-        # 6. Плотность ресурсов
-        row_label('layers', t('create.resource_density'))
-        chips('resource_density',
-              [t('density.' + d) for d in ('sparse', 'normal', 'rich')],
-              ['sparse', 'normal', 'rich'].index(cfg['resource_density']))
-        row += 1
-
-        # 7. Seed
-        row_label('hash', t('create.seed'))
-        seed_val = int(cfg.get('seed') or 0)
-        spinner('seed', t('create.seed_random') if seed_val == 0 else str(seed_val))
-        # Чипс «Случайно» рядом
-        rects, _ = draw_chip_row(self.screen, self.menu_font_small,
-                                 chips_x + 200, self._cm_row_y(row) + 4,
-                                 [t('create.seed_random')], -1, mouse_pos)
-        self._cm_chips['seed_random'] = rects
-        row += 1
-
-        # Кнопка старта с иконкой
-        btn_w, btn_h = 380, 64
-        start_rect = pygame.Rect(cx - btn_w // 2, self.screen_h - 110, btn_w, btn_h)
+        # Launch footer stays in a consistent place, while the status copy now
+        # tells the player exactly what pressing it will do.
+        footer_w = min(430, max(320, int(content_w * .38)))
+        start_rect = pygame.Rect(content_x + content_w - footer_w, h - 72, footer_w, 52)
         start = Button(start_rect, t('create.start'), self.menu_font_medium,
-                       kind='accent', border_radius=10, icon='play',
+                       kind='accent', border_radius=9, icon='play',
                        callback=lambda: self._start_singleplayer(self.cm_cfg))
         start.draw(self.screen, mouse_pos)
         self._cm_buttons.append(start)
-        if start.rect.collidepoint(mouse_pos):
-            glow = pygame.Surface((btn_w + 20, btn_h + 20), pygame.SRCALPHA)
-            pygame.draw.rect(glow, (0, 150, 255, 30), (0, 0, btn_w + 20, btn_h + 20),
-                             border_radius=14)
-            self.screen.blit(glow, (start_rect.x - 10, start_rect.y - 10))
-
-        # Подсказка про цвет игрока
-        hint = self.menu_font_small.render(
-            t('create.opponents') + f": {cfg['players'] - 1} AI", True, COLOR_UI_TEXT_DIM)
-        self.screen.blit(hint, (cx - hint.get_width() // 2, self.screen_h - 130 - 26))
+        ready = self.menu_font_small.render(t('create.ready_hint').format(
+            opponents=cfg['players'] - 1), True, MUTED)
+        self.screen.blit(ready, (content_x, h - 53))
 
     def _show_loading_step(self, progress, status_text):
         """Отрисовка экрана загрузки с прогрессбаром (один кадр, без flip —
@@ -1119,7 +1187,7 @@ class Game:
             return
 
     def _render_mp_menu(self):
-        self.screen.fill(COLOR_BG)
+        draw_background(self.screen, self.menu_time)
         self._render_starfield()
 
         cx = self.screen_w // 2
@@ -1143,22 +1211,34 @@ class Game:
         back.draw(self.screen, mouse_pos)
 
         col_w = 460
+        # Two explicit cards make identity and connection configuration easier to
+        # scan than disconnected labels floating over a starfield.
+        draw_panel(self.screen, pygame.Rect(cx - col_w - 60, 124, col_w + 20, 210),
+                   opacity=210, accent=CYAN)
+        draw_panel(self.screen, pygame.Rect(cx + 20, 124, col_w + 20, 210),
+                   opacity=210, accent=MINT)
+        draw_section_label(self.screen, self.menu_font_small, t('mp.identity'),
+                           cx - col_w - 40, 137, icon='user-round', color=CYAN,
+                           rule_width=col_w - 4)
+        draw_section_label(self.screen, self.menu_font_small, t('mp.connection'),
+                           cx + 40, 137, icon='network', color=MINT,
+                           rule_width=col_w - 4)
         # --- Левая колонка: имя + цвет ---
         name_icon = get_icon('user', 16, COLOR_UI_TEXT)
         name_label = self.menu_font_small.render(t('mp.name'), True, COLOR_UI_TEXT)
-        self.screen.blit(name_label, (cx - col_w - 40 + (name_icon.get_width() + 6 if name_icon else 0), 150))
+        self.screen.blit(name_label, (cx - col_w - 40 + (name_icon.get_width() + 6 if name_icon else 0), 180))
         if name_icon:
-            self.screen.blit(name_icon, (cx - col_w - 40, 154))
-        name_rect = pygame.Rect(cx - col_w - 40, 175, col_w, 40)
+            self.screen.blit(name_icon, (cx - col_w - 40, 184))
+        name_rect = pygame.Rect(cx - col_w - 40, 205, col_w, 40)
         self._draw_input_box(name_rect, self._mp_name,
                              self._mp_focus == 'name')
 
         color_icon = get_icon('palette', 16, COLOR_UI_TEXT)
         color_label = self.menu_font_small.render(t('mp.color'), True, COLOR_UI_TEXT)
-        self.screen.blit(color_label, (cx - col_w - 40 + (color_icon.get_width() + 6 if color_icon else 0), 235))
+        self.screen.blit(color_label, (cx - col_w - 40 + (color_icon.get_width() + 6 if color_icon else 0), 265))
         if color_icon:
-            self.screen.blit(color_icon, (cx - col_w - 40, 239))
-        crect = pygame.Rect(cx - col_w - 40, 260, 36, 36)
+            self.screen.blit(color_icon, (cx - col_w - 40, 269))
+        crect = pygame.Rect(cx - col_w - 40, 290, 36, 36)
         for idx in range(8):
             r = crect.copy()
             r.x = cx - col_w - 40 + idx * 44
@@ -1173,16 +1253,16 @@ class Game:
         # --- Правая колонка: IP ---
         ip_icon = get_icon('server', 16, COLOR_UI_TEXT)
         ip_label = self.menu_font_small.render(t('mp.address'), True, COLOR_UI_TEXT)
-        self.screen.blit(ip_label, (cx + 40 + (ip_icon.get_width() + 6 if ip_icon else 0), 150))
+        self.screen.blit(ip_label, (cx + 40 + (ip_icon.get_width() + 6 if ip_icon else 0), 180))
         if ip_icon:
-            self.screen.blit(ip_icon, (cx + 40, 154))
-        ip_rect = pygame.Rect(cx + 40, 175, col_w, 40)
+            self.screen.blit(ip_icon, (cx + 40, 184))
+        ip_rect = pygame.Rect(cx + 40, 205, col_w, 40)
         self._draw_input_box(ip_rect, self._mp_join_ip or '127.0.0.1',
                              self._mp_focus == 'ip')
         self._mp_input_rects['ip'] = ip_rect
 
         hint = self.menu_font_small.render(t('mp.hint'), True, COLOR_UI_TEXT_DIM)
-        self.screen.blit(hint, (cx + 40, 222))
+        self.screen.blit(hint, (cx + 40, 262))
 
         # Кнопки с иконками
         host_rect = pygame.Rect(cx - 260, self.screen_h - 170, 240, 52)
@@ -1263,7 +1343,7 @@ class Game:
                 return
 
     def _render_lobby(self):
-        self.screen.fill(COLOR_BG)
+        draw_background(self.screen, self.menu_time)
         self._render_starfield()
         mouse_pos = pygame.mouse.get_pos()
         cx = self.screen_w // 2
@@ -2714,7 +2794,11 @@ class Game:
         ]
 
     def _render_settings(self):
-        self.screen.fill(COLOR_BG)
+        draw_background(self.screen, self.menu_time)
+        self._render_starfield()
+        settings_card = pygame.Rect(20, 88, min(800, self.screen_w - 40),
+                                    self.screen_h - 110)
+        draw_panel(self.screen, settings_card, opacity=205, accent=CYAN)
 
         # Заголовок с иконкой
         head_icon = get_icon('settings', 26, (0, 180, 255))
