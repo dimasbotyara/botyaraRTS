@@ -122,7 +122,8 @@ class Worker(Unit):
         self.max_carry = WORKER_HARVEST_AMOUNT
         self.harvest_timer = 0
         self.harvest_target = None  # (tile_x, tile_y) ресурса
-        self.return_target = None   # (world_x, world_y) ближайшего HQ/склада
+        self.return_target = None   # (world_x, world_y) точки сдачи у HQ/склада
+        self.return_building = None  # само здание сдачи (для маркера пути)
 
         # Строительство
         self.building_state = 'IDLE'  # IDLE, GOING_TO_BUILD, BUILDING
@@ -163,6 +164,12 @@ class Worker(Unit):
                 self._update_building(dt, game_state)
             return
 
+        # Страховка: рабочий стал IDLE с непустой Shift-очередью
+        # (стройка завершилась, ресурс выработан...) — выполняем
+        # следующий приказ, а не стоим с забытой очередью
+        if self.state == 'IDLE' and getattr(self, 'command_queue', None):
+            self._execute_next_queued_command()
+
         # Иначе — обычное поведение юнита
         super().update(dt, game_state)
 
@@ -180,7 +187,14 @@ class Worker(Unit):
         self.gang_bonus = min(0.30, worker_count * 0.05)
 
     def _find_nearest_drop_off(self, game_state):
-        """Найти ближайшее здание для сдачи ресурсов."""
+        """Найти ближайшее здание для сдачи ресурсов.
+
+        Возвращает точку по периметру здания, а не его центр: центр —
+        тайл самого здания (blocked), A* подменяет его ближайшей
+        проходимой клеткой, и маркер пути указывал в левый верхний
+        угол штаба вместо самого штаба. Заодно запоминает здание
+        (return_building) — под ним рисуется зелёный круг назначения.
+        """
         if not hasattr(game_state, 'buildings'):
             return None
 
@@ -201,6 +215,13 @@ class Worker(Unit):
                 nearest = building
 
         if nearest:
+            self.return_building = nearest
+            tilemap = getattr(game_state, 'tilemap', None)
+            if tilemap is not None:
+                stand = find_build_stand_point(self, nearest, tilemap,
+                                               game_state)
+                if stand is not None:
+                    return stand
             return (nearest.x, nearest.y)
         return None
 
@@ -209,12 +230,31 @@ class Worker(Unit):
         self.harvest_state = 'IDLE'
         self.harvest_target = None
         self.return_target = None
+        self.return_building = None
         self.building_state = 'IDLE'
         self.build_target = None
         self._build_stand_point = None
         self._build_stand_id = None
         self._nav_path = []
+        self._nav_index = 0
         self._nav_target = None
+        # Чистим и обычный маршрут: иначе маркер пути после стройки/
+        # добычи рисовал устаревший путь старого приказа (по местам,
+        # где рабочий вообще не был)
+        self.path = []
+        self.path_index = 0
+        self.move_target = None
+
+    def _finish_work(self):
+        """Работа завершена или невозможна: стоп + следующий приказ
+        из Shift-очереди.
+
+        Раньше по завершении стройки вызывался голый stop_work() —
+        очередь Shift-приказов не выполнялась никогда, и рабочий
+        просто вставал (приказ «строить второе здание» терялся).
+        """
+        self.stop_work()
+        self._execute_next_queued_command()
 
     def move_to_point(self, world_x, world_y, tilemap, attack_move=False, shift=False):
         if shift and (self.harvest_state != 'IDLE' or self.building_state != 'IDLE' or self.state != 'IDLE'):
@@ -286,7 +326,7 @@ class Worker(Unit):
 
         if self.harvest_state == 'GOING_TO_RESOURCE':
             if not self.harvest_target:
-                self.stop_work()
+                self._finish_work()
                 return
 
             tx, ty = self.harvest_target
@@ -306,7 +346,7 @@ class Worker(Unit):
                 elif tile == TILE_PLASMA_GEYSER:
                     self.carrying_resource = 'plasma'
                 else:
-                    self.stop_work()
+                    self._finish_work()
                     return
                 self.harvest_state = 'HARVESTING'
                 self.harvest_timer = 0
@@ -319,11 +359,11 @@ class Worker(Unit):
                 # Находим ближайший HQ
                 self.return_target = self._find_nearest_drop_off(game_state)
                 if not self.return_target:
-                    self.stop_work()
+                    self._finish_work()
 
         elif self.harvest_state == 'RETURNING':
             if not self.return_target:
-                self.stop_work()
+                self._finish_work()
                 return
 
             arrived = self._move_along_path(
@@ -357,9 +397,9 @@ class Worker(Unit):
                     if tile in (TILE_TITAN_ORE, TILE_PLASMA_GEYSER):
                         self.harvest_state = 'GOING_TO_RESOURCE'
                     else:
-                        self.stop_work()
+                        self._finish_work()
                 else:
-                    self.stop_work()
+                    self._finish_work()
 
     def _update_building(self, dt, game_state):
         """Цикл строительства."""
@@ -367,10 +407,10 @@ class Worker(Unit):
 
         if self.building_state == 'GOING_TO_BUILD':
             if not self.build_target or not self.build_target.alive:
-                self.stop_work()
+                self._finish_work()
                 return
             if self.build_target.is_completed:
-                self.stop_work()
+                self._finish_work()
                 return
 
             # Идём в точку по периметру футпринта, а не в центр здания:
@@ -391,7 +431,7 @@ class Worker(Unit):
                 # Вокруг здания нет ни одной проходимой клетки —
                 # рабочий не сможет строить (место проверяется ещё
                 # при постановке, но футпринт мог перегородить сосед)
-                self.stop_work()
+                self._finish_work()
                 return
 
             arrived = self._move_along_path(
@@ -406,10 +446,10 @@ class Worker(Unit):
 
         elif self.building_state == 'BUILDING':
             if not self.build_target or not self.build_target.alive:
-                self.stop_work()
+                self._finish_work()
                 return
             if self.build_target.is_completed:
-                self.stop_work()
+                self._finish_work()
                 return
 
             # Страховка: если фаза BUILDING началась без материализации
@@ -429,7 +469,7 @@ class Worker(Unit):
                     dt * self.build_speed * speed_mult * bonus)
                 if self.build_target.construction_progress >= self.build_target.build_time:
                     self.build_target.complete_construction()
-                    self.stop_work()
+                    self._finish_work()
 
     def render(self, surface, camera):
         """Отрисовка рабочего."""

@@ -158,7 +158,7 @@ class HUD:
             t('hud.titan', amount=int(player.titan)), True, COLOR_TITAN_ORE
         )
         if titan_icon is not None:
-            surface.blit(titan_icon, (x, 6 + (self.resource_bar_height - titan_icon.get_height()) // 2))
+            surface.blit(titan_icon, (x, self._row_icon_y(titan_icon, titan_text)))
             x += titan_icon.get_width() + 6
         surface.blit(titan_text, (x, 6))
         x += titan_text.get_width() + 24
@@ -169,7 +169,7 @@ class HUD:
             t('hud.plasma', amount=int(player.plasma)), True, COLOR_PLASMA_GEYSER
         )
         if plasma_icon is not None:
-            surface.blit(plasma_icon, (x, 6 + (self.resource_bar_height - plasma_icon.get_height()) // 2))
+            surface.blit(plasma_icon, (x, self._row_icon_y(plasma_icon, plasma_text)))
             x += plasma_icon.get_width() + 6
         surface.blit(plasma_text, (x, 6))
         x += plasma_text.get_width() + 24
@@ -182,7 +182,7 @@ class HUD:
             True, supply_color
         )
         if supply_icon is not None:
-            surface.blit(supply_icon, (x, 6 + (self.resource_bar_height - supply_icon.get_height()) // 2))
+            surface.blit(supply_icon, (x, self._row_icon_y(supply_icon, supply_text)))
             x += supply_icon.get_width() + 6
         surface.blit(supply_text, (x, 6))
         x += supply_text.get_width() + 24
@@ -198,7 +198,7 @@ class HUD:
         tw = time_text.get_width()
         if time_icon is not None:
             surface.blit(time_icon, (self.screen_w - tw - 20 - time_icon.get_width() - 6,
-                                     6 + (self.resource_bar_height - time_icon.get_height()) // 2))
+                                     self._row_icon_y(time_icon, time_text)))
         surface.blit(time_text, (self.screen_w - tw - 20, 6))
 
         # FPS
@@ -229,6 +229,11 @@ class HUD:
             # Группа юнитов
             self._render_group_info(surface, selected_entities, panel_y)
 
+    @staticmethod
+    def _row_icon_y(icon, text_surf, text_y=6):
+        """Y для иконки, выровненной по центру строки текста."""
+        return text_y + (text_surf.get_height() - icon.get_height()) // 2
+
     def _draw_action_button(self, surface, rect, temp, icon_name, can_afford):
         """Кнопка здания/юнита: иконка по центру, имя сверху, цена снизу."""
         bg_color = temp.color if can_afford else (60, 60, 60)
@@ -243,8 +248,12 @@ class HUD:
         icon_color = COLOR_UI_TEXT if can_afford else (150, 150, 150)
         icon = get_icon(icon_name, 22, icon_color)
         if icon is not None:
+            # Свободная зона между подписью сверху и ценой снизу
+            top = rect.y + 2 + name_text.get_height()
+            bottom = rect.bottom - 16
+            mid = (top + bottom) // 2
             surface.blit(icon, (rect.centerx - icon.get_width() // 2,
-                                rect.centery - icon.get_height() // 2 - 4))
+                                mid - icon.get_height() // 2))
 
         # Цена: маленькая иконка титана + число в правом нижнем углу
         cost_text = self.font_small.render(f"{temp.cost_titan}", True, COLOR_TITAN_ORE)
@@ -466,7 +475,7 @@ class HUD:
             )
             type_icon = get_icon(data.get('icon', 'layout'), 12, COLOR_UI_TEXT_DIM)
             if type_icon is not None:
-                surface.blit(type_icon, (x, y + 1))
+                surface.blit(type_icon, (x, y + (text.get_height() - type_icon.get_height()) // 2))
             else:
                 pygame.draw.rect(surface, data['color'], (x, y + 2, 10, 10))
             surface.blit(text, (x + 16, y))

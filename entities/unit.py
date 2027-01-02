@@ -292,6 +292,10 @@ class Unit(Entity):
         """MOVE: Двигаемся к цели."""
         if not self.path or self.path_index >= len(self.path):
             self.path = []
+            # Цель достигнута: move_target чистим, иначе маркер пути
+            # вечно указывал на старую точку назначения (баг «странных
+            # путей» после прибытия)
+            self.move_target = None
             if not self._execute_next_queued_command():
                 self.state = 'IDLE'
             return
@@ -310,6 +314,7 @@ class Unit(Entity):
             self.path_index += 1
             if self.path_index >= len(self.path):
                 self.path = []
+                self.move_target = None
                 if not self._execute_next_queued_command():
                     self.state = 'IDLE'
 
@@ -588,6 +593,7 @@ class Unit(Entity):
                 if self._nav_index >= len(self._nav_path):
                     last_tile = self._nav_path[-1]
                     self._nav_path = []
+                    self._nav_index = 0
                     if last_tile != target_tile:
                         # A* подменил недостижимую цель (тайл здания,
                         # занятый тайл) ближайшей проходимой — мы дошли
@@ -604,6 +610,22 @@ class Unit(Entity):
             return False
 
         cmd_type, args = self.command_queue.pop(0)
+        # Остаток очереди сохраняем: move/attack без Shift внутри
+        # очищают command_queue (это правильно для свежего приказа
+        # игрока, но для приказа ИЗ очереди оно стирало все следующие
+        # Shift-приказы — очередь обрывалась на первом же пункте)
+        remaining = list(self.command_queue)
+        executed = self._run_queued_command(cmd_type, args)
+        if executed == 'skip':
+            # Цель приказа уже мертва — пробуем следующий
+            return self._execute_next_queued_command()
+        if remaining and not self.command_queue:
+            self.command_queue = remaining
+        return executed
+
+    def _run_queued_command(self, cmd_type, args):
+        """Выполнить один приказ из очереди. True — выполнен, False —
+        неизвестный тип, 'skip' — цель мертва, брать следующий."""
         if cmd_type == 'move':
             world_x, world_y, tilemap, attack_move = args
             self.move_to_point(world_x, world_y, tilemap, attack_move=attack_move, shift=False)
@@ -613,8 +635,7 @@ class Unit(Entity):
             if target and getattr(target, 'alive', False):
                 self.attack_target_entity(target, shift=False)
                 return True
-            else:
-                return self._execute_next_queued_command()
+            return 'skip'
         elif cmd_type == 'harvest' and hasattr(self, 'command_harvest'):
             tile_x, tile_y = args
             self.command_harvest(tile_x, tile_y, shift=False)
@@ -656,6 +677,7 @@ class Unit(Entity):
         self.command_queue.clear()
         self.is_attack_move = attack_move
         self._nav_path = []
+        self._nav_index = 0
         self._nav_target = None
         if tilemap:
             start_tx, start_ty = self.get_tile_pos()
@@ -727,6 +749,10 @@ class Unit(Entity):
             self.command_queue.clear()
         self.state = 'IDLE'
         self.path = []
+        self.path_index = 0
+        self._nav_path = []
+        self._nav_index = 0
+        self._nav_target = None
         self.attack_target = None
         self.move_target = None
 
