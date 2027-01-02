@@ -131,7 +131,7 @@ jobs:
 
             Контрольные суммы — в `.sha256` файлах рядом с архивами.
 
-            ⚙️ Настройки и сохранения хранятся в папке конфигов ОС
+            Настройки и сохранения хранятся в папке конфигов ОС
             (`~/.config/botyaraRTS` на Linux, `%APPDATA%\botyaraRTS` на Windows,
             `~/Library/Application Support/botyaraRTS` на macOS).
 

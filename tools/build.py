@@ -18,6 +18,7 @@ RESOURCES = [
     (os.path.join(ROOT, 'assets', 'fonts'), 'assets/fonts'),
     (os.path.join(ROOT, 'assets', 'sounds'), 'assets/sounds'),
     (os.path.join(ROOT, 'assets', 'branding'), 'assets/branding'),
+    (os.path.join(ROOT, 'assets', 'icons'), 'assets/icons'),
 ]
 
 # Пакеты игры (PyInstaller должен их увидеть как hidden imports,

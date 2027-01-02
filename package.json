@@ -1,0 +1,12 @@
+{
+  "name": "botyaraRTS-icons",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Toolchain for generating Lucide UI icons (assets/icons) for botyaraRTS.",
+  "scripts": {
+    "gen-icons": "node tools/gen_icons.mjs"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  }
+}

@@ -20,10 +20,10 @@ def test_encode_decode_roundtrip():
 
 
 def test_decode_cyrillic():
-    raw = encode_packet(PKT_CHAT, make_chat_message(1, 'привет ⚔'))
+    raw = encode_packet(PKT_CHAT, make_chat_message(1, 'привет, мир!'))
     pkt_type, parsed, _ = decode_packet(raw)
     assert pkt_type == PKT_CHAT
-    assert parsed['text'] == 'привет ⚔'
+    assert parsed['text'] == 'привет, мир!'
 
 
 def test_decode_partial_buffer():

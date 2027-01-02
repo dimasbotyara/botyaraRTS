@@ -58,6 +58,21 @@ def check_resources():
     print(f'sounds in bundle: {n_sounds}')
     ok = ok and n_sounds > 0
 
+    # Иконки UI (assets/icons) — проверяем наличие папки и реальную загрузку одной
+    icons_dir = resource_path('assets', 'icons')
+    n_icons = len([f for f in os.listdir(icons_dir)
+                   if f.endswith('.png')]) if os.path.isdir(icons_dir) else 0
+    print(f'icons in bundle: {n_icons}')
+    ok = ok and n_icons > 0
+    try:
+        from ui.icons import get_icon
+        icon = get_icon('play', 32)
+        print(f'ICON OK play 32x32: {icon.get_size() if icon else None}')
+        ok = ok and icon is not None
+    except Exception as e:
+        print(f'ICON FAILED: {e}')
+        ok = False
+
     # Реальная загрузка шрифта через pygame (проверяет и путь, и сам файл)
     try:
         pygame.font.init()

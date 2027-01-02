@@ -7,6 +7,7 @@ from settings import *
 from entities.building import ALL_BUILDINGS
 from localization import t, t_unit, t_building
 from ui.font_utils import SmartFont
+from ui.icons import get_icon
 
 
 class HUD:
@@ -79,38 +80,56 @@ class HUD:
         surface.blit(bar, (0, 0))
 
         x = 20
+        icon_size = 18
 
         # Титан
+        titan_icon = get_icon('pickaxe', icon_size, COLOR_TITAN_ORE)
         titan_text = self.font_medium.render(
             t('hud.titan', amount=int(player.titan)), True, COLOR_TITAN_ORE
         )
+        if titan_icon is not None:
+            surface.blit(titan_icon, (x, 6 + (self.resource_bar_height - titan_icon.get_height()) // 2))
+            x += titan_icon.get_width() + 6
         surface.blit(titan_text, (x, 6))
-        x += titan_text.get_width() + 30
+        x += titan_text.get_width() + 24
 
         # Плазма
+        plasma_icon = get_icon('zap', icon_size, COLOR_PLASMA_GEYSER)
         plasma_text = self.font_medium.render(
             t('hud.plasma', amount=int(player.plasma)), True, COLOR_PLASMA_GEYSER
         )
+        if plasma_icon is not None:
+            surface.blit(plasma_icon, (x, 6 + (self.resource_bar_height - plasma_icon.get_height()) // 2))
+            x += plasma_icon.get_width() + 6
         surface.blit(plasma_text, (x, 6))
-        x += plasma_text.get_width() + 30
+        x += plasma_text.get_width() + 24
 
         # Supply
         supply_color = COLOR_UI_TEXT if player.current_supply < player.max_supply else COLOR_UI_DANGER
+        supply_icon = get_icon('users', icon_size, supply_color)
         supply_text = self.font_medium.render(
-            f"👥 {player.current_supply} / {player.max_supply} ({player.supply_cap})",
+            f"{player.current_supply} / {player.max_supply} ({player.supply_cap})",
             True, supply_color
         )
+        if supply_icon is not None:
+            surface.blit(supply_icon, (x, 6 + (self.resource_bar_height - supply_icon.get_height()) // 2))
+            x += supply_icon.get_width() + 6
         surface.blit(supply_text, (x, 6))
-        x += supply_text.get_width() + 30
+        x += supply_text.get_width() + 24
 
         # Время игры
         game_time = int(game_state.game_time)
         minutes = game_time // 60
         seconds = game_time % 60
+        time_icon = get_icon('clock', icon_size, COLOR_UI_TEXT_DIM)
         time_text = self.font_medium.render(
-            f"⏱ {minutes:02d}:{seconds:02d}", True, COLOR_UI_TEXT_DIM
+            f"{minutes:02d}:{seconds:02d}", True, COLOR_UI_TEXT_DIM
         )
-        surface.blit(time_text, (self.screen_w - time_text.get_width() - 20, 6))
+        tw = time_text.get_width()
+        if time_icon is not None:
+            surface.blit(time_icon, (self.screen_w - tw - 20 - time_icon.get_width() - 6,
+                                     6 + (self.resource_bar_height - time_icon.get_height()) // 2))
+        surface.blit(time_text, (self.screen_w - tw - 20, 6))
 
         # FPS
         fps_text = self.font_small.render(
@@ -149,16 +168,33 @@ class HUD:
         tab_width = 100
         tab_height = 26
 
+        # Иконки категорий вкладок
+        category_icons = {
+            'economy': 'home',
+            'production': 'swords',
+            'research': 'flask-conical',
+            'defense': 'shield',
+        }
+
         for i, tab_name in enumerate(self.build_tabs):
             rect = pygame.Rect(tab_x + i * (tab_width + 4), panel_y, tab_width, tab_height)
             self.tab_rects.append(rect)
 
-            color = COLOR_UI_ACCENT if i == self.current_tab else COLOR_UI_PANEL
+            active = (i == self.current_tab)
+            color = COLOR_UI_ACCENT if active else COLOR_UI_PANEL
             pygame.draw.rect(surface, color, rect, border_radius=6)
             pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=6)
 
+            # Иконка категории + название
+            cat = self.build_tab_keys[i] if i < len(self.build_tab_keys) else ''
+            tab_icon = get_icon(category_icons.get(cat, 'layout'), 12,
+                                COLOR_UI_TEXT if active else COLOR_UI_TEXT_DIM)
             text = self.font_small.render(tab_name, True, COLOR_UI_TEXT)
-            surface.blit(text, (rect.x + 4, rect.y + 5))
+            tx = rect.x + 4
+            if tab_icon is not None:
+                surface.blit(tab_icon, (tx, rect.y + (tab_height - tab_icon.get_height()) // 2))
+                tx += tab_icon.get_width() + 4
+            surface.blit(text, (tx, rect.y + 5))
 
         # Кнопки зданий текущей вкладки
         self.action_buttons = []
@@ -353,6 +389,11 @@ class HUD:
             else:
                 pygame.draw.rect(surface, (30, 35, 40), rect, border_radius=4)
                 pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=4)
+                # Пустой слот — иконка «ждём улучшения»
+                empty_icon = get_icon('sparkles', 16, COLOR_UI_TEXT_DIM)
+                if empty_icon is not None:
+                    surface.blit(empty_icon, (rect.centerx - empty_icon.get_width() // 2,
+                                               rect.centery - empty_icon.get_height() // 2))
 
     def handle_click(self, pos, game_state, command_system):
         """Обработка клика по HUD."""
