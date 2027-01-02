@@ -7,9 +7,9 @@ botyaraRTS - ai/macro.py
 """
 import math
 from settings import *
-from systems.commands import place_building_at
+from systems.commands import place_building_at, assign_worker_to_build, perimeter_tiles
 from ai.strategies import get_strategy
-from entities.building import SupplyDepot, Turret, ArtilleryBunker
+from entities.building import Building, SupplyDepot, Turret, ArtilleryBunker
 
 from core.tilemap import TILE_TITAN_ORE, TILE_PLASMA_GEYSER
 
@@ -27,6 +27,30 @@ def _footprint_free_of_buildings(gs, tx, ty, size_tiles):
         if rect.colliderect(other):
             return False
     return True
+
+
+def _spot_has_stand_tile(gs, tx, ty, size_tiles):
+    """Есть ли у пятна проходимая клетка по периметру вне чужих футпринтов.
+
+    Без неё рабочий не встанет строить — такие пятна пропускаем при
+    поиске, чтобы не упираться в одно недостижимое место каждый тик.
+    """
+    for px, py in perimeter_tiles(tx, ty, size_tiles):
+        if not gs.tilemap.is_walkable(px, py):
+            continue
+        wx = px * TILE_SIZE + TILE_SIZE // 2
+        wy = py * TILE_SIZE + TILE_SIZE // 2
+        inside_other = False
+        for b in gs.buildings:
+            if not b.alive:
+                continue
+            if (b.x - b.width // 2 <= wx < b.x + b.width // 2
+                    and b.y - b.height // 2 <= wy < b.y + b.height // 2):
+                inside_other = True
+                break
+        if not inside_other:
+            return True
+    return False
 
 
 def find_build_spot(gs, player_id, size_tiles, max_radius=22):
@@ -49,7 +73,8 @@ def find_build_spot(gs, player_id, size_tiles, max_radius=22):
             if 2 <= tx < gs.tilemap.width - size_tiles - 1 and \
                2 <= ty < gs.tilemap.height - size_tiles - 1:
                 if gs.tilemap.is_buildable(tx, ty, size_tiles) and \
-                        _footprint_free_of_buildings(gs, tx, ty, size_tiles):
+                        _footprint_free_of_buildings(gs, tx, ty, size_tiles) and \
+                        _spot_has_stand_tile(gs, tx, ty, size_tiles):
                     return (tx, ty)
     return None
 
@@ -143,6 +168,27 @@ class EconomyManager:
             if tile:
                 w.command_harvest(tile[0], tile[1])
 
+    def assign_builders(self, gs):
+        """Каждому недостроенному зданию — живого строителя.
+
+        Builders умирают/отвлекаются; без этого «призрак» стройки
+        висел вечно, билд-ордер стопорился на первом же здании, а бот
+        выглядел как спамер турелей. Отправляем только рабочих,
+        не занятых другой стройкой (добычу прервём при необходимости).
+        """
+        for b in self.my_buildings(gs):
+            if b.is_completed:
+                continue
+            has_builder = any(
+                getattr(u, 'build_target', None) is b
+                and getattr(u, 'building_state', 'IDLE') != 'IDLE'
+                for u in self.my_workers(gs))
+            if has_builder:
+                continue
+            if not any(w.building_state == 'IDLE' for w in self.my_workers(gs)):
+                continue  # все строят что-то ещё — не крадём строителей
+            assign_worker_to_build(b, gs, self.brain.player_id)
+
     def manage_workers(self, gs):
         """Держать целевое число рабочих: ставить в очередь на HQ."""
         player = gs.players[self.brain.player_id]
@@ -201,12 +247,15 @@ class EconomyManager:
         for _ in range(len(order)):
             if self.order_index >= len(order):
                 self.order_index = 0  # порядок кончился — зацикливаемся
-                return False
 
             cls = order[self.order_index]
 
-            # Страховка: в билд-ордере могут быть только здания
-            if not (isinstance(cls, type) and hasattr(cls, 'size_tiles')):
+            # Страховка: в билд-ордере могут быть только здания.
+            # NB: hasattr(cls, 'size_tiles') тут НЕ работает — размер
+            # задаётся в __init__ экземпляра, а не на классе; из-за
+            # этого бага билд-ордер пропускал ВСЕ здания и бот веками
+            # ставил только турели из manage_defense_buildings.
+            if not (isinstance(cls, type) and issubclass(cls, Building)):
                 self.order_index += 1
                 continue
 
@@ -248,12 +297,19 @@ class EconomyManager:
         # Буфер: турель не должна срывать следующий шаг билд-ордера
         if player.titan < 400:
             return
+        # Турель ставит рабочий, а не «из воздуха»: нужен хотя бы один
+        # рабочий, не занятый другой стройкой
+        if not any(w.building_state == 'IDLE' for w in self.my_workers(gs)):
+            return
         spot = find_build_spot(gs, self.brain.player_id, 1)
         if spot:
             place_building_at(gs, self.brain.player_id, Turret, spot[0], spot[1])
 
     def update(self, gs):
         """Один тик мышления макро-менеджера."""
+        # Сначала — строители для уже начатых строек, чтобы призраки
+        # не висели без рабочих и билд-ордер не стопорился
+        self.assign_builders(gs)
         self.assign_idle_workers(gs)
         self.manage_workers(gs)
         self.manage_supply(gs)

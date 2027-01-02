@@ -83,6 +83,8 @@ class RenderManager:
 
         if entity.is_building:
             BuildingRenderer.render_building(surface, camera, entity, self.anim_time)
+            if not getattr(entity, 'is_physical', True):
+                return  # призрак: ни щита, ни повреждений ещё нет
         elif entity.is_unit:
             renderer = self._unit_renderers.get(type(entity))
             if renderer:

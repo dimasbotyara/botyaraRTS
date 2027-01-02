@@ -260,6 +260,8 @@ class Unit(Entity):
 
     def _can_attack(self, target):
         """Можно ли атаковать цель по типу (воздух/земля)."""
+        if getattr(target, 'is_physical', True) is False:
+            return False  # призрак стройплощадки ещё не существует
         if target.is_flying and not self.can_attack_air:
             return False
         if not target.is_flying and not self.can_attack_ground:
@@ -329,7 +331,8 @@ class Unit(Entity):
             return
 
         # Цель мертва или исчезла
-        if not target or not target.alive:
+        if not target or not target.alive \
+                or getattr(target, 'is_physical', True) is False:
             self.attack_target = None
             self._return_or_idle()
             return
@@ -359,7 +362,8 @@ class Unit(Entity):
         target = self.attack_target
 
         # Цель мертва
-        if not target or not target.alive:
+        if not target or not target.alive \
+                or getattr(target, 'is_physical', True) is False:
             self.attack_target = None
             # Ищем нового врага
             enemy = self._find_enemy_in_range(game_state, self.aggro_range)
@@ -492,6 +496,8 @@ class Unit(Entity):
         def is_valid_target(e):
             if not e.alive or not e.is_enemy(self):
                 return False
+            if getattr(e, 'is_physical', True) is False:
+                return False  # призраки стройплощадок не атакуем
             if e.is_flying and not self.can_attack_air:
                 return False
             if not e.is_flying and not self.can_attack_ground:
@@ -580,7 +586,14 @@ class Unit(Entity):
             if self._move_towards(wx, wy, dt):
                 self._nav_index += 1
                 if self._nav_index >= len(self._nav_path):
+                    last_tile = self._nav_path[-1]
                     self._nav_path = []
+                    if last_tile != target_tile:
+                        # A* подменил недостижимую цель (тайл здания,
+                        # занятый тайл) ближайшей проходимой — мы дошли
+                        # до неё. Раньше юнит вечно дёргался от неё к
+                        # недостижимой точке и обратно (баг стройки 3x3).
+                        return True
                     return self._move_towards(target_x, target_y, dt)
             return False
         return self._move_towards(target_x, target_y, dt)
@@ -607,8 +620,10 @@ class Unit(Entity):
             self.command_harvest(tile_x, tile_y, shift=False)
             return True
         elif cmd_type == 'build' and hasattr(self, 'command_build'):
-            building_class, tile_x, tile_y = args
-            self.command_build(building_class, tile_x, tile_y, shift=False)
+            # В очередь кладётся сам объект здания (Worker.command_build);
+            # раньше сюда попадали (класс, tx, ty) и приказ терялся.
+            building = args[0]
+            self.command_build(building, shift=False)
             return True
         elif cmd_type == 'resume_build' and hasattr(self, 'command_resume_build'):
             building = args[0]
@@ -679,6 +694,15 @@ class Unit(Entity):
             return
 
         self.command_queue.clear()
+
+        if getattr(target, 'is_building', False) \
+                and getattr(target, 'is_physical', True) is False:
+            # Атаковать нечего — здания ещё нет. Идём к стройплощадке:
+            # когда она материализуется, цель появится для авто-атаки.
+            gs = getattr(self, '_last_game_state', None)
+            tm = getattr(gs, 'tilemap', None) if gs is not None else None
+            self.move_to_point(target.x, target.y, tm)
+            return
 
         # Не-боевой юнит не может атаковать: приказ атаки превращается
         # в «подойти к цели» (медик идёт лечить, транспорт — следом),

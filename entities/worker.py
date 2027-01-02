@@ -4,7 +4,88 @@ botyaraRTS - entities/worker.py
 """
 import math
 from entities.unit import Unit
+from core.pathfinding import find_path
 from settings import *
+
+
+def _building_footprint_bounds(building):
+    """Тайловые границы футпринта здания: (tx0, ty0, tx1, ty1)."""
+    x0 = building.x - building.width // 2
+    y0 = building.y - building.height // 2
+    tx0 = int(x0 // TILE_SIZE)
+    ty0 = int(y0 // TILE_SIZE)
+    tx1 = int((x0 + building.width - 1) // TILE_SIZE)
+    ty1 = int((y0 + building.height - 1) // TILE_SIZE)
+    return tx0, ty0, tx1, ty1
+
+
+def building_perimeter_tiles(building):
+    """Клетки кольца вплотную вокруг футпринта здания."""
+    tx0, ty0, tx1, ty1 = _building_footprint_bounds(building)
+    return [(tx, ty)
+            for tx in range(tx0 - 1, tx1 + 2)
+            for ty in range(ty0 - 1, ty1 + 2)
+            if not (tx0 <= tx <= tx1 and ty0 <= ty <= ty1)]
+
+
+def find_build_stand_point(worker, building, tilemap, game_state=None,
+                           require_path=False):
+    """Точка, откуда рабочий строит здание: клетка по периметру.
+
+    Раньше рабочий шёл в ЦЕНТР здания. Для 2x2/3x3 центр — тайл самого
+    здания (blocked после регистрации), A* подменял цель ближайшим
+    проходимым тайлом (северо-западным углом), и рабочий вечно
+    дёргался между углом и центром, не доходя до порога <2 тайлов —
+    здания 3x3 вообще не строились, кроме «магических» точек.
+    Теперь цель — ближайшая достижимая клетка по периметру футпринта:
+    она всегда проходима и A* ведёт к ней точно.
+    """
+    candidates = []
+    for tx, ty in building_perimeter_tiles(building):
+        if not tilemap.is_walkable(tx, ty):
+            continue
+        wx = tx * TILE_SIZE + TILE_SIZE // 2
+        wy = ty * TILE_SIZE + TILE_SIZE // 2
+        # Клетка не должна лежать внутри футпринта другого здания
+        # (призраки ещё не в blocked_tiles — проверяем прямоугольники)
+        if game_state is not None and hasattr(game_state, 'buildings'):
+            occupied = False
+            for other in game_state.buildings:
+                if other is building or not other.alive:
+                    continue
+                if (other.x - other.width // 2 <= wx < other.x + other.width // 2
+                        and other.y - other.height // 2 <= wy < other.y + other.height // 2):
+                    occupied = True
+                    break
+            if occupied:
+                continue
+        candidates.append((wx, wy))
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda p: (p[0] - worker.x) ** 2 + (p[1] - worker.y) ** 2)
+
+    if require_path:
+        start_tx, start_ty = worker.get_tile_pos()
+        if not tilemap.is_walkable(start_tx, start_ty):
+            # Рабочий сам стоит на непроходимой клетке (например, внутри
+            # только что материализованного футпринта) — ближайшая
+            # периметр-клетка лучше, чем отказ: _move_along_path выведет
+            return candidates[0]
+        # find_path сам подменяет недостижимую цель ближайшей проходимой,
+        # поэтому проверяем, что путь дошёл именно до клетки-кандидата
+        for wx, wy in candidates:
+            path = find_path(tilemap, start_tx, start_ty,
+                             int(wx // TILE_SIZE), int(wy // TILE_SIZE))
+            if path and path[-1] == (int(wx // TILE_SIZE), int(wy // TILE_SIZE)):
+                return (wx, wy)
+        return None
+
+    # Обычный режим: A* по ходу движения сам найдёт путь к ближайшей
+    # периметр-клетке; для недостижимых целей Unit._move_along_path
+    # теперь честно возвращает True в конечной проходимой точке.
+    return candidates[0]
 
 
 class Worker(Unit):
@@ -47,6 +128,9 @@ class Worker(Unit):
         self.building_state = 'IDLE'  # IDLE, GOING_TO_BUILD, BUILDING
         self.build_target = None  # объект здания в процессе стройки
         self.build_speed = WORKER_BUILD_SPEED
+        # Кэшированная точка стройки по периметру (мировые корды + id цели)
+        self._build_stand_point = None
+        self._build_stand_id = None
 
         # Пассивка: Задруга (Ganging Up)
         self.gang_bonus = 0  # рассчитывается динамически
@@ -127,6 +211,10 @@ class Worker(Unit):
         self.return_target = None
         self.building_state = 'IDLE'
         self.build_target = None
+        self._build_stand_point = None
+        self._build_stand_id = None
+        self._nav_path = []
+        self._nav_target = None
 
     def move_to_point(self, world_x, world_y, tilemap, attack_move=False, shift=False):
         if shift and (self.harvest_state != 'IDLE' or self.building_state != 'IDLE' or self.state != 'IDLE'):
@@ -281,11 +369,39 @@ class Worker(Unit):
             if not self.build_target or not self.build_target.alive:
                 self.stop_work()
                 return
+            if self.build_target.is_completed:
+                self.stop_work()
+                return
+
+            # Идём в точку по периметру футпринта, а не в центр здания:
+            # центр 2x2/3x3 — тайл самого здания, недостижим для A*
+            tilemap = game_state.tilemap
+            stand = self._build_stand_point
+            if getattr(self, '_build_stand_id', None) != self.build_target.id \
+                    or stand is None \
+                    or not tilemap.is_walkable(int(stand[0] // TILE_SIZE),
+                                               int(stand[1] // TILE_SIZE)):
+                stand = find_build_stand_point(self, self.build_target,
+                                               tilemap, game_state,
+                                               require_path=True)
+                self._build_stand_point = stand
+                self._build_stand_id = self.build_target.id
+
+            if stand is None:
+                # Вокруг здания нет ни одной проходимой клетки —
+                # рабочий не сможет строить (место проверяется ещё
+                # при постановке, но футпринт мог перегородить сосед)
+                self.stop_work()
+                return
 
             arrived = self._move_along_path(
-                self.build_target.x, self.build_target.y,
-                dt * speed_mult, game_state.tilemap)
-            if arrived or self.distance_to(self.build_target) < TILE_SIZE * 2:
+                stand[0], stand[1], dt * speed_mult, tilemap)
+            if arrived or self.distance_to_point(stand[0], stand[1]) < TILE_SIZE // 2:
+                # Рабочий реально дошёл до стройки — здание появляется
+                # в мире (призрак материализуется) и начинается стройка
+                materialize = getattr(self.build_target, 'materialize', None)
+                if materialize is not None:
+                    materialize(game_state)
                 self.building_state = 'BUILDING'
 
         elif self.building_state == 'BUILDING':
@@ -295,6 +411,13 @@ class Worker(Unit):
             if self.build_target.is_completed:
                 self.stop_work()
                 return
+
+            # Страховка: если фаза BUILDING началась без материализации
+            # (например, прямой вызов), материализуем перед прогрессом
+            if not getattr(self.build_target, 'is_physical', True):
+                materialize = getattr(self.build_target, 'materialize', None)
+                if materialize is not None:
+                    materialize(game_state)
 
             if hasattr(self.build_target, 'construction_progress'):
                 # Улучшение Industrialization: стройка быстрее на 30%

@@ -7,6 +7,7 @@ from settings import *
 from systems.upgrades import UPGRADE_COMPENSATION
 from localization import t
 from ui.font_utils import SmartFont
+from ui.icons import get_icon
 
 
 class UpgradePicker:
@@ -68,8 +69,14 @@ class UpgradePicker:
             skip_text = self.font_btn.render(
                 f"Skip (+{UPGRADE_COMPENSATION} Titan)", True, COLOR_UI_WARNING
             )
+            skip_icon = get_icon('banknote', 20, COLOR_UI_WARNING)
+            total_w = skip_text.get_width() + (skip_icon.get_width() + 8 if skip_icon else 0)
+            tx = self.skip_rect.centerx - total_w // 2
+            if skip_icon is not None:
+                surface.blit(skip_icon, (tx, self.skip_rect.centery - skip_icon.get_height() // 2))
+                tx += skip_icon.get_width() + 8
             surface.blit(skip_text, (
-                self.skip_rect.centerx - skip_text.get_width() // 2,
+                tx,
                 self.skip_rect.centery - skip_text.get_height() // 2
             ))
         else:
@@ -103,6 +110,12 @@ class UpgradePicker:
             # Тир
             tier_text = self.font_tier.render(f"Tier {upgrade.tier}", True, (0, 0, 0))
             surface.blit(tier_text, (x + 10, card_y + 10))
+
+            # Иконка улучшения справа в цветной полосе
+            up_icon = get_icon(getattr(upgrade, 'icon', 'sparkles'), 30, (20, 20, 20))
+            if up_icon is not None:
+                surface.blit(up_icon, (x + self.card_width - 12 - up_icon.get_width(),
+                                       card_y + 10))
 
             # Название
             name_key = f"upgrade.{upgrade.name.replace(' ', '')}"
@@ -147,10 +160,15 @@ class UpgradePicker:
             name_key = f"upgrade.{upgrade.name.replace(' ', '')}"
             display_name = t(name_key, default=upgrade.name)
             name_text = self.font_name.render(display_name, True, COLOR_UI_TEXT)
-            surface.blit(name_text, (x + 10, slot_y + 10))
+            slot_icon = get_icon(getattr(upgrade, 'icon', 'sparkles'), 24, COLOR_UI_TEXT)
+            name_x = x + 10
+            if slot_icon is not None:
+                surface.blit(slot_icon, (name_x, slot_y + 8))
+                name_x += slot_icon.get_width() + 8
+            surface.blit(name_text, (name_x, slot_y + 10))
 
             replace_text = self.font_desc.render(t('upgrade.click_replace', default="Click to replace"), True, COLOR_UI_DANGER)
-            surface.blit(replace_text, (x + 10, slot_y + 40))
+            surface.blit(replace_text, (x + 10, slot_y + 44))
 
             mouse_pos = pygame.mouse.get_pos()
             if rect.collidepoint(mouse_pos):
@@ -162,8 +180,14 @@ class UpgradePicker:
         cancel_rect = pygame.Rect(self.screen_w // 2 - 60, slot_y + 120, 120, 35)
         pygame.draw.rect(surface, (60, 60, 60), cancel_rect, border_radius=6)
         cancel_text = self.font_btn.render("Cancel", True, COLOR_UI_TEXT)
+        cancel_icon = get_icon('x', 18, COLOR_UI_TEXT)
+        total_w = cancel_text.get_width() + (cancel_icon.get_width() + 8 if cancel_icon else 0)
+        tx = cancel_rect.centerx - total_w // 2
+        if cancel_icon is not None:
+            surface.blit(cancel_icon, (tx, cancel_rect.centery - cancel_icon.get_height() // 2))
+            tx += cancel_icon.get_width() + 8
         surface.blit(cancel_text, (
-            cancel_rect.centerx - cancel_text.get_width() // 2,
+            tx,
             cancel_rect.centery - cancel_text.get_height() // 2
         ))
         self.cancel_rect = cancel_rect

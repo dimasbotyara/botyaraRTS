@@ -513,7 +513,9 @@ class TileMap:
 
                 # Экранные координаты
                 sx, sy = camera.world_to_screen(wx, wy)
-                size = int(TILE_SIZE * camera.zoom)
+                # ceil — без него при дробном зуме между тайлами
+                # просвечивал чёрный фон («сетка» на зуме)
+                size = int(math.ceil(TILE_SIZE * camera.zoom))
 
                 if size < 1:
                     size = 1

@@ -24,6 +24,15 @@ class Building(Entity):
         self.is_completed = False
         self.construction_progress = 0
         self.build_time = 30.0  # секунд
+        # Физическое присутствие в мире. Здания, созданные напрямую или
+        # готовые на старте, — физические; «призрак» стройплощадки до
+        # прихода рабочего (см. systems.commands.place_building_at) —
+        # нет: он не блокирует тайлы, не даёт обзор и не получает урона.
+        self.is_physical = True
+        self.materialized = True
+        self.tile_x = None
+        self.tile_y = None
+        self._blocked_tiles = []
 
         # Стоимость
         self.cost_titan = 100
@@ -85,6 +94,12 @@ class Building(Entity):
 
     def update(self, dt, game_state):
         """Обновление здания."""
+        if not getattr(self, 'is_physical', True):
+            # Стройплощадка-призрак: ничего не производит, не атакует
+            # и не регенерирует щит, пока рабочий не материализует её.
+            self._last_game_state = game_state
+            return
+
         # Absolute Shield применяем ДО регена щита в Entity.update
         if self.name in ('Headquarters', 'Turret'):
             player = getattr(game_state, 'players', {}).get(self.player_id)
@@ -298,7 +313,9 @@ class Building(Entity):
 
         # Ищем врага
         def is_target(e):
-            return e.alive and e.is_enemy(self) and not (e.is_cloaked and not self.is_detector)
+            return e.alive and e.is_enemy(self) \
+                and getattr(e, 'is_physical', True) \
+                and not (e.is_cloaked and not self.is_detector)
 
         target = game_state.spatial_hash.query_nearest(
             self.x, self.y, self.attack_range, filter_fn=is_target
@@ -377,8 +394,84 @@ class Building(Entity):
                     player.current_supply = max(
                         0, player.current_supply - supply_cost)
 
+    def materialize(self, game_state=None):
+        """Материализовать стройплощадку: здание появляется в мире.
+
+        Вызывается рабочим, когда он дошёл до точки стройки. С этого
+        момента футпринт блокирует тайлы, здание видно/атакуется и
+        начинает получать прогресс стройки. Юниты, случайно оказавшиеся
+        внутри футпринта, выталкиваются на ближайшую свободную клетку
+        по периметру (иначе A* не сможет вывести их из заблокированных
+        тайлов).
+        """
+        if getattr(self, 'is_physical', True) and getattr(self, 'materialized', True):
+            return True
+
+        self.is_physical = True
+        self.materialized = True
+        if self.construction_progress <= 0:
+            self.hp = max(1, int(self.max_hp * 0.1))
+
+        gs = game_state or getattr(self, '_last_game_state', None)
+        if gs is None:
+            return True
+
+        if self.tile_x is None:
+            self.tile_x = int((self.x - self.width // 2) // TILE_SIZE)
+        if self.tile_y is None:
+            self.tile_y = int((self.y - self.height // 2) // TILE_SIZE)
+
+        if hasattr(gs, '_register_building_tiles'):
+            gs._register_building_tiles(self)
+
+        tilemap = getattr(gs, 'tilemap', None)
+        if tilemap is None or not hasattr(gs, 'units'):
+            return True
+
+        if hasattr(gs, '_building_footprint_tiles'):
+            footprint = set(gs._building_footprint_tiles(self))
+        else:
+            footprint = {(self.tile_x + dx, self.tile_y + dy)
+                         for dx in range(self.size_tiles)
+                         for dy in range(self.size_tiles)}
+        if not footprint:
+            return True
+        tx0 = min(t[0] for t in footprint)
+        ty0 = min(t[1] for t in footprint)
+        tx1 = max(t[0] for t in footprint)
+        ty1 = max(t[1] for t in footprint)
+        perimeter = [(tx, ty)
+                     for tx in range(tx0 - 1, tx1 + 2)
+                     for ty in range(ty0 - 1, ty1 + 2)
+                     if not (tx0 <= tx <= tx1 and ty0 <= ty <= ty1)]
+
+        left = self.x - self.width // 2
+        top = self.y - self.height // 2
+        for unit in list(gs.units):
+            if not unit.alive or getattr(unit, 'is_flying', False):
+                continue
+            if not (left <= unit.x < left + self.width
+                    and top <= unit.y < top + self.height):
+                continue
+            candidates = sorted(
+                perimeter,
+                key=lambda t: ((t[0] * TILE_SIZE + TILE_SIZE // 2 - unit.x) ** 2
+                               + (t[1] * TILE_SIZE + TILE_SIZE // 2 - unit.y) ** 2))
+            for tx, ty in candidates:
+                if tilemap.is_walkable(tx, ty):
+                    unit.x = tx * TILE_SIZE + TILE_SIZE // 2
+                    unit.y = ty * TILE_SIZE + TILE_SIZE // 2
+                    unit._nav_path = []
+                    unit._nav_target = None
+                    if getattr(unit, 'state', None) == 'MOVE':
+                        unit.path = []
+                        unit.state = 'IDLE'
+                    break
+        return True
+
     def complete_construction(self):
         """Завершить строительство."""
+        self.materialize(getattr(self, '_last_game_state', None))
         self.is_completed = True
         self.hp = self.max_hp
 
@@ -399,7 +492,20 @@ class Building(Entity):
 
         player_color = PLAYER_COLORS[self.player_id % len(PLAYER_COLORS)]
 
-        if not self.is_completed:
+        if not getattr(self, 'is_physical', True):
+            # Призрак стройплощадки: зелёная полупрозрачная проекция
+            # будущего здания (основной рендер — BuildingRenderer,
+            # этот fallback нужен для прямых вызовов render()).
+            ghost = pygame.Surface((screen_rect.width, screen_rect.height),
+                                   pygame.SRCALPHA)
+            ghost.fill((40, 220, 90, 70))
+            pygame.draw.rect(ghost, (*self.color, 120),
+                             pygame.Rect(3, 3, max(1, screen_rect.width - 6),
+                                         max(1, screen_rect.height - 6)))
+            pygame.draw.rect(ghost, (110, 255, 150),
+                             ghost.get_rect(), 2)
+            surface.blit(ghost, screen_rect.topleft)
+        elif not self.is_completed:
             # Недостроенное здание — полупрозрачное с прогрессом
             progress = self.construction_progress / self.build_time if self.build_time > 0 else 0
             built_height = int(screen_rect.height * progress)
@@ -719,7 +825,8 @@ class SAMSite(Building):
             return
 
         def is_air_target(e):
-            return e.alive and e.is_flying and e.is_enemy(self)
+            return e.alive and e.is_flying and e.is_enemy(self) \
+                and getattr(e, 'is_physical', True)
 
         target = game_state.spatial_hash.query_nearest(
             self.x, self.y, self.attack_range, filter_fn=is_air_target

@@ -6,6 +6,42 @@ import random
 from settings import *
 
 
+# Иконки Lucide (assets/icons/*.png) по id улучшения — раньше карточки
+# и слоты HUD рисовались голым цветным прямоугольником без иконки.
+UPGRADE_ICONS_BY_ID = {
+    'industrialization': 'hard-hat',
+    'forced_march': 'move',
+    'economic_blueprints': 'construction',
+    'recon_data': 'eye',
+    'steel_helmets': 'shield',
+    'deep_drilling': 'pickaxe',
+    'mobilization': 'users',
+    'tempering': 'wrench',
+    'camo_nets': 'eye-off',
+    'bulk_purchase': 'package',
+    'reactive_ammo': 'crosshair',
+    'field_hospital': 'heart',
+    'titanium_alloy': 'shield',
+    'black_market': 'banknote',
+    'explosive_death': 'bomb',
+    'one_for_all': 'users',
+    'laser_targeting': 'target',
+    'critical_overheat': 'zap',
+    'spy_network': 'radar',
+    'scrap_collection': 'recycle',
+    'nanite_vampirism': 'sparkles',
+    'nuclear_protocol': 'atom',
+    'absolute_shield': 'shield-plus',
+    'overclocking': 'gauge',
+    'air_supremacy': 'navigation',
+    'cloning': 'layers',
+    'kamikaze_drones': 'rocket',
+    'orbital_strike': 'satellite',
+    'energy_drain': 'zap',
+    'unlimited_control': 'infinity',
+}
+
+
 class Upgrade:
     """Одно улучшение (карточка)."""
 
@@ -15,6 +51,7 @@ class Upgrade:
         self.description = description
         self.tier = tier  # 1, 2, 3
         self.icon_color = icon_color
+        self.icon = UPGRADE_ICONS_BY_ID.get(id, 'sparkles')
         self.apply_fn = apply_fn      # функция(player_state, game_state)
         self.remove_fn = remove_fn    # функция для снятия эффекта
 

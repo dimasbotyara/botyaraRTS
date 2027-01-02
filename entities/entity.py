@@ -97,6 +97,11 @@ class Entity:
         if not self.alive or damage <= 0:
             return 0
 
+        # Стройплощадка-призрак ещё не существует физически:
+        # урона она получать не может (материализуется с 10% HP).
+        if getattr(self, 'is_physical', True) is False:
+            return 0
+
         gs = getattr(self, '_last_game_state', None)
         if gs is not None and hasattr(gs, 'game_time'):
             self.last_damage_time = gs.game_time

@@ -181,7 +181,11 @@ class GameState:
 
         if entity.is_building:
             self.buildings.append(entity)
-            self._register_building_tiles(entity)
+            # Призрак стройплощадки (is_physical=False) тайлы НЕ блокирует:
+            # футпринт зарегистрируется в Building.materialize(), когда
+            # рабочий реально дойдёт до стройки.
+            if getattr(entity, 'is_physical', True):
+                self._register_building_tiles(entity)
         elif entity.is_unit:
             self.units.append(entity)
         self.spatial_hash.insert(entity)
@@ -1719,7 +1723,9 @@ class Game:
 
         # Строительство
         if gs.command_system.build_mode:
-            gs.command_system.update_build_preview(mouse_pos, gs.camera, gs.tilemap)
+            gs.command_system.update_build_preview(
+                mouse_pos, gs.camera, gs.tilemap,
+                game_state=gs, player_id=gs.local_player_id)
 
     def _sim_tick(self):
         """Один детерминированный тик симуляции (SIM_DT).
@@ -1824,6 +1830,10 @@ class Game:
         local_id = gs.local_player_id
         for entity in gs.get_all_entities():
             if entity.alive and entity.player_id == local_id:
+                # Призрак стройплощадки обзор не даёт — только
+                # материализованное здание светит вокруг себя
+                if entity.is_building and not getattr(entity, 'is_physical', True):
+                    continue
                 tx, ty = entity.get_tile_pos()
                 vision_r = entity.vision_range
                 player = gs.players.get(local_id)
@@ -2061,8 +2071,6 @@ class Game:
                     self._net_paused = True
         elif event.key == pygame.K_RETURN:
             gs.chat.toggle()
-        elif event.key == pygame.K_g:
-            gs.show_grid = not gs.show_grid
         elif event.key == pygame.K_F1:
             gs.debug_mode = not gs.debug_mode
         elif event.key == pygame.K_F2:
@@ -2193,10 +2201,10 @@ class Game:
         # ===== ЛАНДШАФТ =====
         rm.render_terrain(self.screen, camera)
 
-        # Сетка
-        grid_mode = game_settings.get('show_grid')
-        if gs.show_grid or grid_mode == 'always' or \
-           (grid_mode == 'building' and gs.command_system.build_mode):
+        # Сетка — только при строительстве (постановка здания),
+        # никогда — на обычном зуме/обзоре
+        if game_settings.get('show_grid') != 'never' \
+                and gs.command_system.build_mode:
             rm.render_grid(self.screen, camera)
 
         # ===== СУЩНОСТИ (сортировка по Y для правильного перекрытия) =====
@@ -2351,56 +2359,133 @@ class Game:
             self.screen.blit(txt, (cx - txt.get_width() // 2, cy - txt.get_height() // 2))
 
     def _render_waypoints(self, camera):
+        """Маркеры пути выделенных юнитов: пунктир по реальному маршруту
+        A* (тёмная подложка + яркая линия) и пульсирующее кольцо в точке
+        назначения. Раньше рисовалась тонкая прямая юнит→последняя клетка
+        пути и три зелёных точки — выглядело дёшево и не показывало
+        настоящего маршрута (рабочие добыча/стройка вообще без пути).
+        Rally-точки зданий рисует BuildingRenderer — здесь не дублируем.
+        """
         gs = self.game_state
+        now = getattr(gs, 'game_time', 0.0)
+        zoom = camera.zoom or 1.0
+
+        overlay = pygame.Surface((self.screen_w, self.screen_h), pygame.SRCALPHA)
+
+        def to_screen(wx, wy):
+            sx, sy = camera.world_to_screen(wx, wy)
+            return (int(sx), int(sy))
+
+        def draw_dashed(points, color, width, dash, gap, offset):
+            total = dash + gap
+            carry = offset
+            for (x1, y1), (x2, y2) in zip(points, points[1:]):
+                seg_len = math.hypot(x2 - x1, y2 - y1)
+                if seg_len < 0.01:
+                    continue
+                ux, uy = (x2 - x1) / seg_len, (y2 - y1) / seg_len
+                pos = -carry
+                while pos < seg_len:
+                    start = max(0.0, pos)
+                    end = min(seg_len, pos + dash)
+                    if end > start:
+                        pygame.draw.line(
+                            overlay, color,
+                            (x1 + ux * start, y1 + uy * start),
+                            (x1 + ux * end, y1 + uy * end), width)
+                    pos += total
+                carry = (total - (seg_len + carry) % total) % total
+
+        def draw_destination(pt, color):
+            x, y = pt
+            pulse = (math.sin(now * 5) + 1) / 2
+            radius = max(6, int((8 + 3 * pulse) * zoom))
+            pygame.draw.circle(overlay, color, (x, y), radius, 2)
+            pygame.draw.circle(overlay, (255, 255, 255), (x, y),
+                               max(1, int(2 * zoom)))
+            tick = max(3, int(4 * zoom))
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                pygame.draw.line(overlay, color,
+                                 (x + dx * radius, y + dy * radius),
+                                 (x + dx * (radius + tick), y + dy * (radius + tick)), 2)
+
+        def draw_queue_marker(pt, color):
+            pygame.draw.circle(overlay, color, pt, max(3, int(4 * zoom)), 1)
+
+        dash_on = max(6, int(11 * zoom))
+        dash_off = max(4, int(7 * zoom))
+        dash_offset = int(now * 36) % (dash_on + dash_off)
+
         for entity in gs.selection.selected_entities:
-            if entity.player_id != gs.local_player_id:
+            if entity.player_id != gs.local_player_id or not entity.is_unit:
                 continue
 
-            # Рисуем rally point для зданий
-            if entity.is_building and hasattr(entity, 'rally_point') and entity.rally_point:
-                rx, ry = entity.rally_point
-                sx1, sy1 = camera.world_to_screen(entity.x, entity.y)
-                sx2, sy2 = camera.world_to_screen(rx, ry)
-                pygame.draw.line(self.screen, (200, 200, 200), (sx1, sy1), (sx2, sy2), 1)
-                pygame.draw.circle(self.screen, (200, 200, 200), (sx2, sy2), 3)
+            # Реальный текущий маршрут: _nav_path у рабочих/преследования,
+            # path — у обычного MOVE; раньше бралась только последняя клетка
+            world_points = [(entity.x, entity.y)]
+            queue_points = []
 
-            # Рисуем путь для юнитов
-            if entity.is_unit:
-                points = []
-                points.append((entity.x, entity.y))
-                
-                # Добавляем текущую конечную точку пути
-                if getattr(entity, 'path', None):
-                    last_tx, last_ty = entity.path[-1]
-                    px = last_tx * 32 + 16 # TILE_SIZE = 32
-                    py = last_ty * 32 + 16
-                    points.append((px, py))
-                elif getattr(entity, 'target_x', None) is not None:
-                    points.append((entity.target_x, entity.target_y))
-                
-                # Добавляем точки из очереди команд
-                if hasattr(entity, 'command_queue'):
-                    for cmd_type, args in entity.command_queue:
-                        if cmd_type == 'move':
-                            points.append((args[0], args[1]))
-                        elif cmd_type in ('harvest', 'build'):
-                            if cmd_type == 'harvest':
-                                tx, ty = args[0], args[1]
-                            else: # build
-                                _, tx, ty = args[0], args[1], args[2]
-                            px = tx * 32 + 16
-                            py = ty * 32 + 16
-                            points.append((px, py))
-                        elif cmd_type == 'resume_build' or cmd_type == 'attack':
-                            target = args[0]
-                            if hasattr(target, 'x'):
-                                points.append((target.x, target.y))
+            nav_path = getattr(entity, '_nav_path', None)
+            if nav_path:
+                start_idx = getattr(entity, '_nav_index', 0) or 0
+                route = nav_path[start_idx:]
+            elif getattr(entity, 'path', None):
+                start_idx = getattr(entity, 'path_index', 0) or 0
+                route = entity.path[start_idx:]
+            else:
+                route = []
+            for tx, ty in route:
+                world_points.append((tx * TILE_SIZE + TILE_SIZE // 2,
+                                     ty * TILE_SIZE + TILE_SIZE // 2))
 
-                if len(points) > 1:
-                    screen_points = [camera.world_to_screen(px, py) for px, py in points]
-                    pygame.draw.lines(self.screen, (50, 255, 50), False, screen_points, 1)
-                    for sp in screen_points[1:]:
-                        pygame.draw.circle(self.screen, (50, 255, 50), sp, 3)
+            if not route and getattr(entity, 'move_target', None):
+                world_points.append(tuple(entity.move_target))
+
+            # Точки из Shift-очереди — промежуточные маркеры
+            for cmd_type, args in getattr(entity, 'command_queue', []) or []:
+                pt = None
+                if cmd_type == 'move':
+                    pt = (args[0], args[1])
+                elif cmd_type == 'harvest':
+                    pt = (args[0] * TILE_SIZE + TILE_SIZE // 2,
+                          args[1] * TILE_SIZE + TILE_SIZE // 2)
+                elif cmd_type == 'build':
+                    building = args[0]
+                    if hasattr(building, 'x'):
+                        pt = (building.x, building.y)
+                elif cmd_type in ('attack', 'resume_build'):
+                    target = args[0]
+                    if hasattr(target, 'x'):
+                        pt = (target.x, target.y)
+                if pt is not None:
+                    queue_points.append(pt)
+                    world_points.append(pt)
+
+            # Убираем подряд дублирующиеся точки
+            deduped = [world_points[0]]
+            for pt in world_points[1:]:
+                if math.hypot(pt[0] - deduped[-1][0], pt[1] - deduped[-1][1]) > 1:
+                    deduped.append(pt)
+
+            if len(deduped) < 2:
+                continue
+
+            attacking = getattr(entity, 'state', None) in ('PURSUIT', 'ATTACK') \
+                and getattr(entity, 'attack_target', None) is not None
+            color = (255, 176, 66) if attacking else (80, 255, 150)
+
+            screen_points = [to_screen(px, py) for px, py in deduped]
+            # Тёмная подложка — линия читается поверх любого ландшафта
+            draw_dashed(screen_points, (0, 0, 0, 110),
+                        max(3, int(3 * zoom)), dash_on, dash_off, dash_offset)
+            draw_dashed(screen_points, (*color, 235),
+                        max(1, int(2 * zoom)), dash_on, dash_off, dash_offset)
+
+            for qpt in queue_points[:-1]:
+                draw_queue_marker(to_screen(*qpt), color)
+            draw_destination(screen_points[-1], color)
+
+        self.screen.blit(overlay, (0, 0))
 
     def _render_debug(self):
         gs = self.game_state
@@ -2586,7 +2671,7 @@ class Game:
             {'label': t('settings.hp_bars'), 'key': 'hp_bar_mode', 'type': 'choice',
              'options': ['always', 'damaged', 'selected', 'alt'], 'icon': 'heart'},
             {'label': t('settings.grid_overlay'), 'key': 'show_grid', 'type': 'choice',
-             'options': ['never', 'building', 'always'], 'icon': 'grid'},
+             'options': ['never', 'building'], 'icon': 'grid'},
             {'label': t('settings.header_gameplay'), 'type': 'header', 'icon': 'gamepad-2'},
             {'label': t('settings.rmb_auto_repeat'), 'key': 'rmb_auto_repeat', 'type': 'toggle',
              'icon': 'crosshair'},
