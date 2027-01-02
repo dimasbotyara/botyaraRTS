@@ -2412,6 +2412,16 @@ class Game:
         def draw_queue_marker(pt, color):
             pygame.draw.circle(overlay, color, pt, max(3, int(4 * zoom)), 1)
 
+        def draw_building_goal(building):
+            """Зелёный круг под зданием — цель движения к строению."""
+            cx, cy = to_screen(building.x, building.y)
+            radius = max(8, int((building.radius + 6) * zoom))
+            pulse = (math.sin(now * 4) + 1) / 2
+            ring = max(2, int((2 + pulse) * zoom))
+            pygame.draw.circle(overlay, (80, 255, 150, 60), (cx, cy), radius)
+            pygame.draw.circle(overlay, (80, 255, 150, 235), (cx, cy),
+                               radius, ring)
+
         dash_on = max(6, int(11 * zoom))
         dash_off = max(4, int(7 * zoom))
         dash_offset = int(now * 36) % (dash_on + dash_off)
@@ -2419,6 +2429,18 @@ class Game:
         for entity in gs.selection.selected_entities:
             if entity.player_id != gs.local_player_id or not entity.is_unit:
                 continue
+
+            # Здание, к которому юнит сейчас идёт (стройка / сдача ресурсов):
+            # под ним рисуем зелёный круг вместо кольца назначения на земле
+            goal_building = None
+            if getattr(entity, 'building_state', 'IDLE') == 'GOING_TO_BUILD':
+                tb = getattr(entity, 'build_target', None)
+                if tb is not None and tb.alive and not tb.is_completed:
+                    goal_building = tb
+            elif getattr(entity, 'harvest_state', 'IDLE') == 'RETURNING':
+                rb = getattr(entity, 'return_building', None)
+                if rb is not None and rb.alive:
+                    goal_building = rb
 
             # Реальный текущий маршрут: _nav_path у рабочих/преследования,
             # path — у обычного MOVE; раньше бралась только последняя клетка
@@ -2483,7 +2505,10 @@ class Game:
 
             for qpt in queue_points[:-1]:
                 draw_queue_marker(to_screen(*qpt), color)
-            draw_destination(screen_points[-1], color)
+            if goal_building is not None:
+                draw_building_goal(goal_building)
+            else:
+                draw_destination(screen_points[-1], color)
 
         self.screen.blit(overlay, (0, 0))
 

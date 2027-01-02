@@ -177,10 +177,58 @@ class BuildingRenderer:
         surface.blit(pct_text, (cx - pct_text.get_width() // 2,
                                 cy - pct_text.get_height() // 2))
 
+        # Частицы стройки: искры у фронта заполнения и пыль снизу
+        BuildingRenderer.draw_construction_particles(
+            surface, sr, zoom, anim_time, progress)
+
         # Мигающий маяк стройки
         if int(anim_time * 2) % 2 == 0:
             pygame.draw.circle(surface, SciFiPalette.NEON_ORANGE,
                                (sr.right - 4, sr.y + 4), max(2, int(3 * zoom)))
+
+    @staticmethod
+    def draw_construction_particles(surface, sr, zoom, anim_time, progress,
+                                    sparks=18, dust=10):
+        """Частицы строительства: сварочные искры и пыль.
+
+        Без состояния: позиция каждой частицы — детерминированная функция
+        времени и её индекса, поэтому не нужно хранить список и нет
+        утечек. Искры летят от фронта заполнения (там «работает» рабочий),
+        пыль поднимается от основания и расширяется.
+        """
+        if sr.width <= 0 or sr.height <= 0:
+            return
+        t = anim_time
+        front_y = sr.bottom - int(sr.height * max(0.0, min(1.0, progress)))
+        # Искры: короткие штрихи, разлетающиеся вверх-вбок, с затуханием
+        for i in range(sparks):
+            phase = (t * 1.7 + i * 0.37) % 1.0
+            seed = math.sin(i * 12.9898 + math.floor(t * 1.7 + i * 0.37) * 78.233)
+            rnd = (seed * 43758.5453) % 1.0
+            x = sr.x + (sr.width * (0.5 + 0.5 * math.sin(i * 2.399 + t * 0.9)))
+            y = front_y + 2 - phase * sr.height * 0.35 * (0.4 + rnd)
+            dx = (rnd - 0.5) * 10 * zoom
+            life = 1.0 - phase
+            if life <= 0 or y > sr.bottom or y < sr.y:
+                continue
+            color = (255, int(170 + 85 * life), int(60 * life))
+            length = max(2, int((3 + 4 * life) * zoom))
+            pygame.draw.line(surface, color, (int(x), int(y)),
+                             (int(x + dx), int(y - length)),
+                             max(1, int(zoom + 0.5)))
+            if i % 3 == 0:
+                pygame.draw.circle(surface, (255, 245, 200),
+                                   (int(x), int(y)), max(1, int(zoom + 0.5)))
+        # Пыль: серые облачка, поднимающиеся от основания
+        for i in range(dust):
+            phase = (t * 0.45 + i / dust) % 1.0
+            x = sr.x + sr.width * ((i * 0.618 + 0.1) % 1.0)
+            x += math.sin(t * 2 + i) * 4 * zoom
+            y = sr.bottom - phase * sr.height * 0.8
+            r = max(2, int((2 + 5 * phase) * zoom))
+            shade = int(120 + 60 * (1 - phase))
+            pygame.draw.circle(surface, (shade, shade, shade + 6),
+                               (int(x), int(y)), r, 1 if phase > 0.6 else 0)
 
     @staticmethod
     def _render_completed(surface, sr, entity, tc, zoom, anim_time):

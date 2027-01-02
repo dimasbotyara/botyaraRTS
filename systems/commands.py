@@ -32,7 +32,8 @@ def _player_workers(game_state, player_id):
             if isinstance(u, Worker) and u.player_id == player_id and u.alive]
 
 
-def _choose_builder(game_state, player_id, building, require_reachable=True):
+def _choose_builder(game_state, player_id, building, require_reachable=True,
+                    include_busy=False):
     """Выбрать рабочего, который реально дойдёт до стройки.
 
     Сначала — рабочие, не занятые другой стройкой (добычу/простой
@@ -48,7 +49,12 @@ def _choose_builder(game_state, player_id, building, require_reachable=True):
         return None
 
     free_pool = [w for w in workers if w.building_state == 'IDLE']
-    pool = free_pool or workers
+    # include_busy: Shift-постановка — ставим в очередь к ближайшему
+    # рабочему, даже занятому стройкой (он доделает текущее и пойдёт дальше)
+    if include_busy:
+        pool = list(workers)
+    else:
+        pool = free_pool or workers
     pool.sort(key=lambda w: w.distance_to(building))
 
     if require_reachable:
@@ -89,7 +95,7 @@ def assign_worker_to_build(building, game_state, player_id):
 
 
 def place_building_at(game_state, player_id, building_class, tile_x, tile_y,
-                      send_worker=True):
+                      send_worker=True, shift=False):
     """Поставить здание в указанный тайл (общая логика для игрока и ИИ).
 
     Здание НЕ появляется в мире сразу: создаётся «призрак»
@@ -156,7 +162,8 @@ def place_building_at(game_state, player_id, building_class, tile_x, tile_y,
     builder = None
     if send_worker:
         builder = _choose_builder(game_state, player_id, building,
-                                  require_reachable=True)
+                                  require_reachable=True,
+                                  include_busy=shift)
         if builder is None:
             return None
 
@@ -166,7 +173,8 @@ def place_building_at(game_state, player_id, building_class, tile_x, tile_y,
     game_state.add_entity(building)
 
     if send_worker and builder is not None:
-        builder.command_build(building)
+        # Shift: строитель занят — приказ встаёт в его очередь
+        builder.command_build(building, shift=shift)
     elif send_worker:
         assign_worker_to_build(building, game_state, player_id)
 
@@ -231,15 +239,16 @@ class CommandSystem:
             return False
 
         tx, ty = self.build_preview_pos
+        keys = pygame.key.get_pressed()
+        shift_held = bool(keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT])
 
         game_state.issue_command({
             'cmd': 'build', 'building': self.build_class.__name__,
-            'tx': tx, 'ty': ty,
+            'tx': tx, 'ty': ty, 'shift': shift_held,
         })
 
         # Не выходим из режима строительства если зажат Shift
-        keys = pygame.key.get_pressed()
-        if not (keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]):
+        if not shift_held:
             self.cancel_build_mode()
 
         return True

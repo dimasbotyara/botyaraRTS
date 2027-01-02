@@ -133,7 +133,8 @@ def apply_command(gs, cmd):
         cls = BUILDING_BY_NAME.get(cmd.get('building'))
         if cls is not None:
             place_building_at(gs, player_id, cls,
-                              int(cmd.get('tx', 0)), int(cmd.get('ty', 0)))
+                              int(cmd.get('tx', 0)), int(cmd.get('ty', 0)),
+                              shift=bool(cmd.get('shift')))
 
     elif kind == 'produce':
         idx = _entity_index(gs)
