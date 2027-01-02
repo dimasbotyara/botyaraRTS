@@ -135,6 +135,11 @@ class Minimap:
         # Юниты и здания
         if entities:
             for entity in entities:
+                # Призраки стройплощадок на миникарте не рисуем
+                # (иначе вражеские планы светились бы сквозь туман)
+                if getattr(entity, 'is_building', False) \
+                        and not getattr(entity, 'is_physical', True):
+                    continue
                 # Если есть туман войны — показываем только видимых
                 if fog_of_war and not fog_of_war.is_visible_world(entity.x, entity.y):
                     if hasattr(entity, 'player_id') and entity.player_id != local_player_id:

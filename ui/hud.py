@@ -9,6 +9,76 @@ from localization import t, t_unit, t_building
 from ui.font_utils import SmartFont
 from ui.icons import get_icon
 
+# Иконки кнопок строительства/производства (assets/icons/*.png).
+# Раньше на кнопках были только обрезанное название и цена — иконок не было.
+BUILDING_ICONS = {
+    'Headquarters': 'crown',
+    'Supply Depot': 'warehouse',
+    'Refinery': 'recycle',
+    'Plasma Extractor': 'zap',
+    'Trading Post': 'banknote',
+    'Barracks': 'swords',
+    'Factory': 'factory',
+    'Starport': 'rocket',
+    'Spec Ops Lab': 'crosshair',
+    'Turret': 'target',
+    'SAM Site': 'radar',
+    'Wall': 'shield',
+    'Artillery Bunker': 'bomb',
+    'Shield Generator': 'shield-plus',
+    'Armory': 'sword',
+    'Engineering Bay': 'wrench',
+}
+
+UNIT_ICONS = {
+    'Worker': 'hard-hat',
+    'Scout': 'eye',
+    'Trooper': 'crosshair',
+    'Sniper': 'target',
+    'Rocket Soldier': 'rocket',
+    'Medic': 'heart',
+    'Exo Soldier': 'shield',
+    'Buggy': 'gauge',
+    'Battle Tank': 'shield',
+    'Flamethrower': 'zap',
+    'Siege Artillery': 'crosshair',
+    'Mobile AA': 'radar',
+    'Mech Walker': 'bot',
+    'Scout Drone': 'eye',
+    'Attack Helicopter': 'navigation',
+    'Fighter': 'rocket',
+    'Bomber': 'bomb',
+    'Transport': 'package',
+    'Saboteur': 'eye-off',
+    'Psi Operative': 'brain',
+    'Mine Layer': 'bomb',
+    'Punisher': 'skull',
+}
+
+
+def building_icon_name(temp):
+    """Имя иконки здания по временному экземпляру (fallback — категория)."""
+    if temp.name in BUILDING_ICONS:
+        return BUILDING_ICONS[temp.name]
+    return {
+        'economy': 'home',
+        'production': 'factory',
+        'research': 'flask-conical',
+        'defense': 'shield',
+    }.get(getattr(temp, 'category', ''), 'layout')
+
+
+def unit_icon_name(temp):
+    """Имя иконки юнита по временному экземпляру (fallback — тип юнита)."""
+    if temp.name in UNIT_ICONS:
+        return UNIT_ICONS[temp.name]
+    return {
+        'infantry': 'crosshair',
+        'vehicle': 'cog',
+        'aircraft': 'navigation',
+        'special': 'sparkles',
+    }.get(getattr(temp, 'unit_type', ''), 'sparkles')
+
 
 class HUD:
     """Игровой интерфейс."""
@@ -159,6 +229,33 @@ class HUD:
             # Группа юнитов
             self._render_group_info(surface, selected_entities, panel_y)
 
+    def _draw_action_button(self, surface, rect, temp, icon_name, can_afford):
+        """Кнопка здания/юнита: иконка по центру, имя сверху, цена снизу."""
+        bg_color = temp.color if can_afford else (60, 60, 60)
+        pygame.draw.rect(surface, bg_color, rect, border_radius=6)
+        pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=6)
+
+        display_name = t_building(temp.name) if getattr(temp, 'is_building', False) \
+            else t_unit(temp.name)
+        name_text = self.font_small.render(display_name[:7], True, COLOR_UI_TEXT)
+        surface.blit(name_text, (rect.centerx - name_text.get_width() // 2, rect.y + 2))
+
+        icon_color = COLOR_UI_TEXT if can_afford else (150, 150, 150)
+        icon = get_icon(icon_name, 22, icon_color)
+        if icon is not None:
+            surface.blit(icon, (rect.centerx - icon.get_width() // 2,
+                                rect.centery - icon.get_height() // 2 - 4))
+
+        # Цена: маленькая иконка титана + число в правом нижнем углу
+        cost_text = self.font_small.render(f"{temp.cost_titan}", True, COLOR_TITAN_ORE)
+        cost_icon = get_icon('pickaxe', 11, COLOR_TITAN_ORE)
+        cx = rect.right - cost_text.get_width() - 4
+        if cost_icon is not None:
+            cx -= cost_icon.get_width() + 2
+            surface.blit(cost_icon, (cx, rect.bottom - 15))
+            cx += cost_icon.get_width() + 2
+        surface.blit(cost_text, (cx, rect.bottom - 16))
+
     def _render_build_tabs(self, surface, game_state, panel_y, start_x=None):
         """Вкладки строительства."""
         if start_x is None:
@@ -219,22 +316,13 @@ class HUD:
                     int(temp.cost_plasma * cost_mult)
                 )
 
-            bg_color = temp.color if can_afford else (60, 60, 60)
-            pygame.draw.rect(surface, bg_color, rect, border_radius=6)
-            pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=6)
-
-            # Название
-            display_name = t_building(temp.name)
-            name_text = self.font_small.render(display_name[:7], True, COLOR_UI_TEXT)
-            surface.blit(name_text, (rect.x + 2, rect.y + 2))
-
-            # Стоимость
-            cost_text = self.font_small.render(f"{temp.cost_titan}", True, COLOR_TITAN_ORE)
-            surface.blit(cost_text, (rect.x + 2, rect.y + self.button_size - 16))
+            icon_name = building_icon_name(temp)
+            self._draw_action_button(surface, rect, temp, icon_name, can_afford)
 
             self.action_buttons.append({
                 'rect': rect,
                 'building_class': building_class,
+                'icon': icon_name,
                 'enabled': can_afford,
             })
 
@@ -259,6 +347,21 @@ class HUD:
                 t('hud.shield', current=int(entity.shield), max=entity.max_shield), True, COLOR_SHIELD_BAR
             )
             surface.blit(shield_text, (x, panel_y + 48))
+
+        # Статус стройки: призрак ждёт рабочего, дальше — проценты
+        if entity.is_building and not entity.is_completed:
+            if not getattr(entity, 'is_physical', True):
+                status_key, status_color = 'hud.awaiting_worker', (110, 255, 150)
+            else:
+                pct = int(100 * entity.construction_progress / entity.build_time) \
+                    if entity.build_time > 0 else 0
+                status_text = self.font_small.render(
+                    f"{t('hud.under_construction')} {pct}%", True, COLOR_UI_WARNING)
+                surface.blit(status_text, (x, panel_y + 68))
+                status_key = None
+            if status_key:
+                status_text = self.font_small.render(t(status_key), True, status_color)
+                surface.blit(status_text, (x, panel_y + 68))
 
         # Для рабочего — отображаем кнопки строительства на панели справа
         if getattr(entity, 'can_build', False) or getattr(entity, 'name', '') == 'Worker':
@@ -301,23 +404,14 @@ class HUD:
                             player.current_supply + temp.supply_cost <= player.max_supply
                         )
 
-                    bg_color = temp.color if can_afford else (60, 60, 60)
-                    pygame.draw.rect(surface, bg_color, rect, border_radius=6)
-                    pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=6)
-
-                    display_name = t_unit(temp.name)
-                    name_text = self.font_small.render(display_name[:7], True, COLOR_UI_TEXT)
-                    surface.blit(name_text, (rect.x + 2, rect.y + 2))
-
-                    cost_text = self.font_small.render(
-                        f"{temp.cost_titan}", True, COLOR_TITAN_ORE
-                    )
-                    surface.blit(cost_text, (rect.x + 2, rect.y + self.button_size - 16))
+                    icon_name = unit_icon_name(temp)
+                    self._draw_action_button(surface, rect, temp, icon_name, can_afford)
 
                     self.action_buttons.append({
                         'rect': rect,
                         'unit_class': unit_class,
                         'building': entity,
+                        'icon': icon_name,
                         'enabled': can_afford,
                     })
 
@@ -337,6 +431,11 @@ class HUD:
                     pygame.draw.rect(surface, COLOR_UI_ACCENT,
                                      (qr.x, qr.bottom - fill_h, 28, fill_h), border_radius=4)
                 pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, qr, 1, border_radius=4)
+                # Иконка производимого юнита поверх прогресса
+                q_icon = get_icon(unit_icon_name(temp), 15, COLOR_UI_TEXT)
+                if q_icon is not None:
+                    surface.blit(q_icon, (qr.centerx - q_icon.get_width() // 2,
+                                          qr.centery - q_icon.get_height() // 2))
 
     def _render_group_info(self, surface, entities, panel_y):
         """Информация о группе юнитов."""
@@ -344,7 +443,12 @@ class HUD:
         for entity in entities:
             name = entity.name
             if name not in type_counts:
-                type_counts[name] = {'count': 0, 'color': entity.color}
+                type_counts[name] = {
+                    'count': 0,
+                    'color': entity.color,
+                    'icon': unit_icon_name(entity) if entity.is_unit
+                    else building_icon_name(entity),
+                }
             type_counts[name]['count'] += 1
 
         x = self.panel_x + 15
@@ -360,8 +464,12 @@ class HUD:
             text = self.font_small.render(
                 f"{name}: {data['count']}", True, COLOR_UI_TEXT_DIM
             )
-            pygame.draw.rect(surface, data['color'], (x, y + 2, 10, 10))
-            surface.blit(text, (x + 14, y))
+            type_icon = get_icon(data.get('icon', 'layout'), 12, COLOR_UI_TEXT_DIM)
+            if type_icon is not None:
+                surface.blit(type_icon, (x, y + 1))
+            else:
+                pygame.draw.rect(surface, data['color'], (x, y + 2, 10, 10))
+            surface.blit(text, (x + 16, y))
             y += 18
             if y > self.panel_y + self.panel_height - 20:
                 break
@@ -384,8 +492,13 @@ class HUD:
                 pygame.draw.rect(surface, upgrade.icon_color, rect, border_radius=4)
                 pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=4)
 
-                text = self.font_small.render(upgrade.name[:4], True, (0, 0, 0))
-                surface.blit(text, (rect.x + 2, rect.y + 2))
+                up_icon = get_icon(getattr(upgrade, 'icon', 'sparkles'), 20, (20, 20, 20))
+                if up_icon is not None:
+                    surface.blit(up_icon, (rect.centerx - up_icon.get_width() // 2,
+                                           rect.centery - up_icon.get_height() // 2))
+                else:
+                    text = self.font_small.render(upgrade.name[:4], True, (0, 0, 0))
+                    surface.blit(text, (rect.x + 2, rect.y + 2))
             else:
                 pygame.draw.rect(surface, (30, 35, 40), rect, border_radius=4)
                 pygame.draw.rect(surface, COLOR_UI_PANEL_BORDER, rect, 1, border_radius=4)

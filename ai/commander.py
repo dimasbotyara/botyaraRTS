@@ -37,7 +37,9 @@ class ArmyManager:
 
     def enemy_entities(self, gs):
         pid = self.brain.player_id
-        return ([b for b in gs.buildings if b.alive and b.player_id != pid] +
+        # Призраки стройплощадок ещё не здания — их не атакуем
+        return ([b for b in gs.buildings if b.alive and b.player_id != pid
+                 and getattr(b, 'is_physical', True)] +
                 [u for u in gs.units if u.alive and u.player_id != pid])
 
     def _main_base(self, gs):
@@ -47,7 +49,8 @@ class ArmyManager:
     def _nearest_enemy_building(self, gs, wx, wy):
         best, best_d = None, float('inf')
         for b in gs.buildings:
-            if b.alive and b.player_id != self.brain.player_id:
+            if b.alive and b.player_id != self.brain.player_id \
+                    and getattr(b, 'is_physical', True):
                 d = (b.x - wx) ** 2 + (b.y - wy) ** 2
                 if d < best_d:
                     best_d, best = d, b
@@ -257,7 +260,8 @@ class ArmyManager:
 
         # Цель — вражеский рабочий возле его базы
         enemies = [b for b in gs.buildings
-                   if b.alive and b.player_id != self.brain.player_id]
+                   if b.alive and b.player_id != self.brain.player_id
+                   and getattr(b, 'is_physical', True)]
         if not enemies:
             return
         enemy_base = enemies[0]

@@ -134,7 +134,12 @@ class TerrainRenderer:
                 wx = tx * TILE_SIZE
                 wy = ty * TILE_SIZE
                 sx, sy = camera.world_to_screen(wx, wy)
-                size = int(TILE_SIZE * zoom)
+                # ceil, а не int: при дробном зуме шаг между int(sx)
+                # соседних тайлов бывает на пиксель больше int(size),
+                # и между тайлами просвечивал чёрный фон — «сетка»,
+                # появлявшаяся/исчезавшая при зуме. Тайл на 1px больше
+                # просто перекрывается соседним при отрисовке.
+                size = int(math.ceil(TILE_SIZE * zoom))
 
                 if size < 1:
                     continue

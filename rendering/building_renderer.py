@@ -8,6 +8,7 @@ from settings import *
 from rendering.colors import *
 from rendering.utils import *
 from rendering.unit_renderer import UnitRenderer
+from ui.icons import get_icon
 
 
 class BuildingRenderer:
@@ -41,7 +42,13 @@ class BuildingRenderer:
                              border_radius=4)
             surface.blit(sel_surf, sel_rect.topleft)
 
-        if not entity.is_completed:
+        if not getattr(entity, 'is_physical', True):
+            # Призрак стройплощадки: зелёная проекция будущего здания.
+            # Настоящее здание появится, когда рабочий дойдёт и начнёт
+            # строить (Building.materialize).
+            BuildingRenderer._render_ghost(surface, sr, entity, tc, zoom, anim_time)
+            return
+        elif not entity.is_completed:
             BuildingRenderer._render_construction(surface, sr, entity, tc, zoom, anim_time)
         else:
             BuildingRenderer._render_completed(surface, sr, entity, tc, zoom, anim_time)
@@ -71,6 +78,66 @@ class BuildingRenderer:
             pygame.draw.line(surface, SciFiPalette.NEON_GREEN,
                              (int(rpx), int(rpy) - flag_size * 2),
                              (int(rpx), int(rpy)), 1)
+
+    @staticmethod
+    def _render_ghost(surface, sr, entity, tc, zoom, anim_time):
+        """Зелёная полупрозрачная проекция здания до прихода рабочего."""
+        w, h = sr.width, sr.height
+        if w <= 0 or h <= 0:
+            return
+        cx, cy = sr.centerx, sr.centery
+
+        pulse = (math.sin(anim_time * 4) + 1) / 2
+        overlay = pygame.Surface((w, h), pygame.SRCALPHA)
+
+        # Тело будущего здания цветом самого здания + зелёный оттенок
+        body = getattr(entity, 'color', (120, 120, 120))
+        overlay.fill((40, 220, 90, int(55 + 25 * pulse)))
+        inset = max(2, int(4 * zoom))
+        pygame.draw.rect(overlay, (*body, 140),
+                         (inset, inset, max(1, w - 2 * inset), max(1, h - 2 * inset)))
+        # Командная полоса снизу — чьё здание будет
+        pygame.draw.rect(overlay, (*tc, 180),
+                         (inset, h - inset - max(2, int(4 * zoom)),
+                          max(1, w - 2 * inset), max(2, int(4 * zoom))))
+
+        # Диагональная штриховка «это ещё не построено»
+        step = max(6, int(12 * zoom))
+        hatch = (140, 255, 170, 60)
+        for x in range(-h, w, step):
+            pygame.draw.line(overlay, hatch, (x, h), (x + h, 0), 1)
+
+        # Бегущая пунктирная рамка
+        dash = max(4, int(8 * zoom))
+        gap = max(3, int(6 * zoom))
+        offset = int(anim_time * 24) % (dash + gap)
+        bright = (110, 255, 150)
+        y0, y1 = 0, h - 1
+        x = -offset
+        while x < w:
+            pygame.draw.line(overlay, bright, (x, y0), (min(x + dash, w - 1), y0), 2)
+            pygame.draw.line(overlay, bright, (x, y1), (min(x + dash, w - 1), y1), 2)
+            x += dash + gap
+        x = -offset
+        while x < h:
+            pygame.draw.line(overlay, bright, (0, x), (0, min(x + dash, h - 1)), 2)
+            pygame.draw.line(overlay, bright, (w - 1, x), (w - 1, min(x + dash, h - 1)), 2)
+            x += dash + gap
+
+        surface.blit(overlay, sr.topleft)
+
+        # Иконка категории в центре — что именно здесь будет
+        icon_map = {
+            'economy': 'home',
+            'production': 'swords',
+            'research': 'flask-conical',
+            'defense': 'shield',
+        }
+        icon_size = max(10, min(w, h) // 2)
+        icon = get_icon(icon_map.get(getattr(entity, 'category', 'economy'), 'layout'),
+                        icon_size, (170, 255, 190))
+        if icon is not None:
+            surface.blit(icon, (cx - icon.get_width() // 2, cy - icon.get_height() // 2))
 
     @staticmethod
     def _render_construction(surface, sr, entity, tc, zoom, anim_time):

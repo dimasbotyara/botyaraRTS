@@ -744,6 +744,14 @@ TRANSLATIONS = {
         'en': 'Shield: {current} / {max}',
         'ru': 'Щит: {current} / {max}',
     },
+    'hud.awaiting_worker': {
+        'en': 'Waiting for a worker…',
+        'ru': 'Ждёт рабочего…',
+    },
+    'hud.under_construction': {
+        'en': 'Under construction:',
+        'ru': 'Строится:',
+    },
     'hud.dmg_rng_spd': {
         'en': 'DMG: {dmg}  RNG: {rng}  SPD: {spd}',
         'ru': 'УРОН: {dmg}  ДИСТ: {rng}  СКОР: {spd}',
