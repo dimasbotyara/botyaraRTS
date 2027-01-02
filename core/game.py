@@ -23,6 +23,7 @@ from ui.upgrade_picker import UpgradePicker
 from ui.chat import ChatSystem
 from ui.ping_system import PingSystem
 from ui.widgets import Button, draw_chip_row, draw_spinner, draw_panel
+from ui.icons import get_icon, draw_icon_text, draw_icon_at
 from entities.building import Headquarters, SupplyDepot
 from entities.worker import Worker
 from rendering.render_manager import RenderManager
@@ -440,9 +441,9 @@ class Game:
     def _handle_menu_click(self, pos):
         x, y = pos
         cx = self.screen_w // 2
-        btn_w = 320
-        btn_h = 55
-        start_y = self.screen_h // 2 - 40
+        btn_w = 340
+        btn_h = 58
+        start_y = self.screen_h // 2 - 60
 
         actions = [
             self._open_create_match,
@@ -452,7 +453,7 @@ class Game:
         ]
 
         for i, action in enumerate(actions):
-            rect = pygame.Rect(cx - btn_w // 2, start_y + i * 70, btn_w, btn_h)
+            rect = pygame.Rect(cx - btn_w // 2, start_y + i * 74, btn_w, btn_h)
             if rect.collidepoint(x, y):
                 action()
                 break
@@ -470,78 +471,101 @@ class Game:
             self.screen.blit(msg, (self.screen_w // 2 - msg.get_width() // 2, 170))
             self._mp_disconnect_msg = None
 
-        # Заголовок с неоновым свечением
+        cx = self.screen_w // 2
+
+        # === Заголовок с неоновым свечением и иконкой ===
         title_text = "botyaraRTS"
-        title_surf = self.menu_font_title.render(title_text, True, (0, 200, 255))
-
-        # Свечение заголовка
         glow_intensity = int((math.sin(self.menu_time * 2) + 1) * 20 + 10)
-        glow_surf = self.menu_font_title.render(title_text, True,
-                                                 (0, 150 + glow_intensity, 255))
-        glow_rect = glow_surf.get_rect(center=(self.screen_w // 2, 90))
+        title_surf = self.menu_font_title.render(title_text, True, (0, 200, 255))
+        t_rect = title_surf.get_rect(center=(cx, 84))
 
-        # Тень
+        # Мягкое свечение заголовка (два слоя)
+        for blur_alpha, bcolor in ((28, (0, 120 + glow_intensity, 220)),
+                                   (45, (0, 180 + glow_intensity, 255))):
+            glow_surf = self.menu_font_title.render(title_text, True, bcolor)
+            g_rect = glow_surf.get_rect(center=(cx, 84))
+            for dx, dy in ((0, 0), (3, 3), (-2, 2), (2, -2)):
+                tmp = glow_surf.copy()
+                tmp.set_alpha(blur_alpha)
+                self.screen.blit(tmp, (g_rect.x + dx, g_rect.y + dy))
+
+        # Иконка-акцент слева от заголовка
+        logo_icon = get_icon('gamepad-2', 40, (0, 200, 255))
+        if logo_icon is not None:
+            icon_x = t_rect.x - logo_icon.get_width() - 16
+            self.screen.blit(logo_icon, (icon_x, t_rect.centery - logo_icon.get_height() // 2))
+
+        # Тень + основной текст заголовка
         shadow = self.menu_font_title.render(title_text, True, (0, 40, 80))
-        self.screen.blit(shadow, (glow_rect.x + 3, glow_rect.y + 3))
-        self.screen.blit(glow_surf, glow_rect)
+        self.screen.blit(shadow, (t_rect.x + 3, t_rect.y + 3))
+        self.screen.blit(title_surf, t_rect)
 
         # Подзаголовок
         sub = self.menu_font_small.render(
             t('menu.subtitle'), True, COLOR_UI_TEXT_DIM
         )
-        self.screen.blit(sub, (self.screen_w // 2 - sub.get_width() // 2, 140))
+        self.screen.blit(sub, (cx - sub.get_width() // 2, 132))
 
-        # Линия-разделитель
-        line_w = 300
-        line_y = 170
+        # Линия-разделитель с иконкой по центру
+        line_w = 320
+        line_y = 164
         pygame.draw.line(self.screen, (0, 100, 150),
-                         (self.screen_w // 2 - line_w // 2, line_y),
-                         (self.screen_w // 2 + line_w // 2, line_y), 1)
+                         (cx - line_w // 2, line_y), (cx - 14, line_y), 1)
+        pygame.draw.line(self.screen, (0, 100, 150),
+                         (cx + 14, line_y), (cx + line_w // 2, line_y), 1)
+        divider_icon = get_icon('swords', 16, (0, 130, 190))
+        if divider_icon is not None:
+            self.screen.blit(divider_icon, (cx - divider_icon.get_width() // 2,
+                                            line_y - divider_icon.get_height() // 2))
 
-        # Кнопки
-        cx = self.screen_w // 2
-        btn_w = 320
-        btn_h = 55
-        start_y = self.screen_h // 2 - 40
+        # === Кнопки с иконками ===
+        btn_w = 340
+        btn_h = 58
+        start_y = self.screen_h // 2 - 60
         mouse_pos = pygame.mouse.get_pos()
 
-        labels = [t('menu.singleplayer'), t('menu.multiplayer'), t('menu.settings'), t('menu.quit')]
-        btn_colors = [
-            (0, 120, 200),
-            (0, 100, 160),
-            (80, 80, 100),
-            (120, 40, 40),
+        items = [
+            (t('menu.singleplayer'), 'play', (0, 120, 200)),
+            (t('menu.multiplayer'), 'globe', (0, 100, 160)),
+            (t('menu.settings'), 'settings', (80, 80, 100)),
+            (t('menu.quit'), 'power', (120, 40, 40)),
         ]
 
-        for i, (label, btn_color) in enumerate(zip(labels, btn_colors)):
-            rect = pygame.Rect(cx - btn_w // 2, start_y + i * 70, btn_w, btn_h)
+        for i, (label, icon_name, btn_color) in enumerate(items):
+            rect = pygame.Rect(cx - btn_w // 2, start_y + i * 74, btn_w, btn_h)
             hovered = rect.collidepoint(mouse_pos)
+            # Плавное появление: первый кадр может быть выше
+            hover_amt = 1.0 if hovered else 0.0
 
             # Фон кнопки
-            bg_color = brighten_color(btn_color, 30) if hovered else btn_color
-            pygame.draw.rect(self.screen, bg_color, rect, border_radius=8)
+            bg_color = brighten_color(btn_color, 30 * hover_amt) if hovered else btn_color
+            pygame.draw.rect(self.screen, bg_color, rect, border_radius=10)
 
             # Обводка
             border_color = brighten_color(btn_color, 80) if hovered else brighten_color(btn_color, 40)
-            pygame.draw.rect(self.screen, border_color, rect, 2, border_radius=8)
+            pygame.draw.rect(self.screen, border_color, rect, 2, border_radius=10)
 
             # Свечение при hover
             if hovered:
                 glow = pygame.Surface((btn_w + 20, btn_h + 20), pygame.SRCALPHA)
                 pygame.draw.rect(glow, (*brighten_color(btn_color, 60), 25),
-                                 (0, 0, btn_w + 20, btn_h + 20), border_radius=12)
+                                 (0, 0, btn_w + 20, btn_h + 20), border_radius=14)
                 self.screen.blit(glow, (rect.x - 10, rect.y - 10))
 
+            # Иконка + текст
+            icon_size = 22
+            icon = get_icon(icon_name, icon_size, COLOR_UI_TEXT)
             text = self.menu_font_medium.render(label, True, COLOR_UI_TEXT)
-            self.screen.blit(text, (
-                rect.centerx - text.get_width() // 2,
-                rect.centery - text.get_height() // 2
-            ))
+            ix = rect.x + 16
+            if icon is not None:
+                self.screen.blit(icon, (ix, rect.centery - icon.get_height() // 2))
+                ix += icon.get_width() + 10
+            self.screen.blit(text, (ix, rect.centery - text.get_height() // 2))
 
         # Версия и подсказки
         ver = self.menu_font_small.render(t('menu.version_hint'),
                                           True, COLOR_UI_TEXT_DIM)
-        self.screen.blit(ver, (self.screen_w // 2 - ver.get_width() // 2,
+        self.screen.blit(ver, (cx - ver.get_width() // 2,
                                self.screen_h - 40))
 
     def _render_starfield(self):
@@ -651,19 +675,25 @@ class Game:
 
         cx = self.screen_w // 2
 
-        # Заголовок
+        # === Заголовок с иконкой ===
+        head_icon = get_icon('swords', 28, (0, 200, 255))
         title = self.menu_font_large.render(t('create.title'), True, (0, 200, 255))
-        self.screen.blit(title, (cx - title.get_width() // 2, 22))
+        tx = cx - title.get_width() // 2
+        title_y = 22
+        if head_icon is not None:
+            self.screen.blit(head_icon, (tx - head_icon.get_width() - 10,
+                                         title_y + (title.get_height() - head_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, title_y))
 
-        # Кнопка Back
-        back_rect = pygame.Rect(20, 20, 120, 40)
+        # Кнопка Back с иконкой
+        back_rect = pygame.Rect(20, 20, 130, 40)
         back = Button(back_rect, t('settings.back'), self.menu_font_small,
-                      kind='neutral', border_radius=6)
+                      kind='neutral', border_radius=6, icon='arrow-left')
         back.draw(self.screen, mouse_pos)
         self._cm_buttons.append(back)
 
-        label_x = 70
-        chips_x = label_x + 250
+        label_x = 78
+        chips_x = label_x + 270
         row = 0
 
         def chips(key, labels, current_idx):
@@ -678,15 +708,23 @@ class Game:
                                     label_text, width=170)
             self._cm_spinners[key] = (l, r, _v)
 
+        def row_label(icon_name, text):
+            """Строка настроек: иконка + подпись."""
+            icon = get_icon(icon_name, 20, COLOR_UI_TEXT)
+            text_surf = self.menu_font_medium.render(text, True, COLOR_UI_TEXT)
+            ix = label_x
+            if icon is not None:
+                self.screen.blit(icon, (ix, self._cm_row_y(row) + 4))
+                ix += icon.get_width() + 8
+            self.screen.blit(text_surf, (ix, self._cm_row_y(row)))
+
         # 1. Противники
-        text = self.menu_font_medium.render(t('create.opponents'), True, COLOR_UI_TEXT)
-        self.screen.blit(text, (label_x, self._cm_row_y(row)))
+        row_label('users', t('create.opponents'))
         chips('players', ['1', '2', '3'], cfg['players'] - 2)
         row += 1
 
         # 2. Сложность ИИ
-        text = self.menu_font_medium.render(t('create.difficulty'), True, COLOR_UI_TEXT)
-        self.screen.blit(text, (label_x, self._cm_row_y(row)))
+        row_label('bot', t('create.difficulty'))
         chips('ai_difficulty',
               [t('ai.diff.' + d) for d in AI_DIFFICULTY_IDS],
               AI_DIFFICULTY_IDS.index(cfg['ai_difficulty'])
@@ -694,39 +732,34 @@ class Game:
         row += 1
 
         # 3. Стратегия ИИ (спиннер — вариантов много)
-        text = self.menu_font_medium.render(t('create.strategy'), True, COLOR_UI_TEXT)
-        self.screen.blit(text, (label_x, self._cm_row_y(row)))
+        row_label('route', t('create.strategy'))
         strat_label = t('ai.strat.' + cfg.get('ai_strategy', 'random'))
         spinner('ai_strategy', strat_label)
         row += 1
 
         # 4. Размер карты
-        text = self.menu_font_medium.render(t('create.map_size'), True, COLOR_UI_TEXT)
-        self.screen.blit(text, (label_x, self._cm_row_y(row)))
+        row_label('map', t('create.map_size'))
         chips('map_size',
               [t('mapsize.' + s) for s in ('small', 'medium', 'large')],
               ['small', 'medium', 'large'].index(cfg['map_size']))
         row += 1
 
         # 5. Стартовые ресурсы
-        text = self.menu_font_medium.render(t('create.start_resources'), True, COLOR_UI_TEXT)
-        self.screen.blit(text, (label_x, self._cm_row_y(row)))
+        row_label('gem', t('create.start_resources'))
         chips('start_resources',
               [t('res.' + r) for r in ('poor', 'normal', 'rich', 'mad')],
               ['poor', 'normal', 'rich', 'mad'].index(cfg['start_resources']))
         row += 1
 
         # 6. Плотность ресурсов
-        text = self.menu_font_medium.render(t('create.resource_density'), True, COLOR_UI_TEXT)
-        self.screen.blit(text, (label_x, self._cm_row_y(row)))
+        row_label('layers', t('create.resource_density'))
         chips('resource_density',
               [t('density.' + d) for d in ('sparse', 'normal', 'rich')],
               ['sparse', 'normal', 'rich'].index(cfg['resource_density']))
         row += 1
 
         # 7. Seed
-        text = self.menu_font_medium.render(t('create.seed'), True, COLOR_UI_TEXT)
-        self.screen.blit(text, (label_x, self._cm_row_y(row)))
+        row_label('hash', t('create.seed'))
         seed_val = int(cfg.get('seed') or 0)
         spinner('seed', t('create.seed_random') if seed_val == 0 else str(seed_val))
         # Чипс «Случайно» рядом
@@ -736,11 +769,11 @@ class Game:
         self._cm_chips['seed_random'] = rects
         row += 1
 
-        # Кнопка старт
+        # Кнопка старта с иконкой
         btn_w, btn_h = 380, 64
         start_rect = pygame.Rect(cx - btn_w // 2, self.screen_h - 110, btn_w, btn_h)
         start = Button(start_rect, t('create.start'), self.menu_font_medium,
-                       kind='accent', border_radius=10,
+                       kind='accent', border_radius=10, icon='play',
                        callback=lambda: self._start_singleplayer(self.cm_cfg))
         start.draw(self.screen, mouse_pos)
         self._cm_buttons.append(start)
@@ -1090,24 +1123,37 @@ class Game:
         self._mp_input_rects = {}
         self._mp_color_rects = []
 
+        # Заголовок с иконкой
+        head_icon = get_icon('globe', 28, (0, 200, 255))
         title = self.menu_font_large.render(t('mp.title'), True, (0, 200, 255))
-        self.screen.blit(title, (cx - title.get_width() // 2, 40))
+        tx = cx - title.get_width() // 2
+        title_y = 40
+        if head_icon is not None:
+            self.screen.blit(head_icon, (tx - head_icon.get_width() - 10,
+                                         title_y + (title.get_height() - head_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, title_y))
 
-        back_rect = pygame.Rect(20, 20, 120, 40)
+        back_rect = pygame.Rect(20, 20, 130, 40)
         back = Button(back_rect, t('settings.back'), self.menu_font_small,
-                      kind='neutral', border_radius=6)
+                      kind='neutral', border_radius=6, icon='arrow-left')
         back.draw(self.screen, mouse_pos)
 
         col_w = 460
         # --- Левая колонка: имя + цвет ---
+        name_icon = get_icon('user', 16, COLOR_UI_TEXT)
         name_label = self.menu_font_small.render(t('mp.name'), True, COLOR_UI_TEXT)
-        self.screen.blit(name_label, (cx - col_w - 40, 150))
+        self.screen.blit(name_label, (cx - col_w - 40 + (name_icon.get_width() + 6 if name_icon else 0), 150))
+        if name_icon:
+            self.screen.blit(name_icon, (cx - col_w - 40, 154))
         name_rect = pygame.Rect(cx - col_w - 40, 175, col_w, 40)
         self._draw_input_box(name_rect, self._mp_name,
                              self._mp_focus == 'name')
 
+        color_icon = get_icon('palette', 16, COLOR_UI_TEXT)
         color_label = self.menu_font_small.render(t('mp.color'), True, COLOR_UI_TEXT)
-        self.screen.blit(color_label, (cx - col_w - 40, 235))
+        self.screen.blit(color_label, (cx - col_w - 40 + (color_icon.get_width() + 6 if color_icon else 0), 235))
+        if color_icon:
+            self.screen.blit(color_icon, (cx - col_w - 40, 239))
         crect = pygame.Rect(cx - col_w - 40, 260, 36, 36)
         for idx in range(8):
             r = crect.copy()
@@ -1121,8 +1167,11 @@ class Game:
                              r, 3 if selected else 1, border_radius=6)
 
         # --- Правая колонка: IP ---
+        ip_icon = get_icon('server', 16, COLOR_UI_TEXT)
         ip_label = self.menu_font_small.render(t('mp.address'), True, COLOR_UI_TEXT)
-        self.screen.blit(ip_label, (cx + 40, 150))
+        self.screen.blit(ip_label, (cx + 40 + (ip_icon.get_width() + 6 if ip_icon else 0), 150))
+        if ip_icon:
+            self.screen.blit(ip_icon, (cx + 40, 154))
         ip_rect = pygame.Rect(cx + 40, 175, col_w, 40)
         self._draw_input_box(ip_rect, self._mp_join_ip or '127.0.0.1',
                              self._mp_focus == 'ip')
@@ -1131,13 +1180,14 @@ class Game:
         hint = self.menu_font_small.render(t('mp.hint'), True, COLOR_UI_TEXT_DIM)
         self.screen.blit(hint, (cx + 40, 222))
 
-        # Кнопки
+        # Кнопки с иконками
         host_rect = pygame.Rect(cx - 260, self.screen_h - 170, 240, 52)
         join_rect = pygame.Rect(cx + 20, self.screen_h - 170, 240, 52)
         host = Button(host_rect, t('mp.host'), self.menu_font_medium,
-                      kind='accent', callback=self._host_game)
+                      kind='accent', icon='server', callback=self._host_game)
         join = Button(join_rect, t('mp.join'), self.menu_font_medium,
-                      kind='success', callback=lambda: self._handle_mp_menu_click(join_rect.center))
+                      kind='success', icon='log-in',
+                      callback=lambda: self._handle_mp_menu_click(join_rect.center))
         host.draw(self.screen, mouse_pos)
         join.draw(self.screen, mouse_pos)
 
@@ -1155,9 +1205,13 @@ class Game:
         pygame.draw.rect(self.screen,
                          (0, 180, 255) if focused else (60, 80, 100),
                          rect, 2, border_radius=6)
-        shown = text + ('│' if focused and int(self.menu_time * 2) % 2 == 0 else '')
-        surf = self.menu_font_small.render(shown or ' ', True, COLOR_UI_TEXT)
+        surf = self.menu_font_small.render(text or ' ', True, COLOR_UI_TEXT)
         self.screen.blit(surf, (rect.x + 10, rect.centery - surf.get_height() // 2))
+        # Курсор — вертикальная полоска (не эмодзи)
+        if focused and int(self.menu_time * 2) % 2 == 0:
+            cx = rect.x + 10 + surf.get_width() + 2
+            pygame.draw.line(self.screen, (0, 180, 255),
+                             (cx, rect.y + 6), (cx, rect.bottom - 6), 2)
 
     def _update_lobby(self, events):
         for event in events:
@@ -1212,12 +1266,19 @@ class Game:
         self._lobby_buttons = {}
         self._lobby_actions = []
 
+        # Заголовок с иконкой
+        head_icon = get_icon('users', 28, (0, 200, 255))
         title = self.menu_font_large.render(t('lobby.title'), True, (0, 200, 255))
-        self.screen.blit(title, (cx - title.get_width() // 2, 28))
+        tx = cx - title.get_width() // 2
+        title_y = 28
+        if head_icon is not None:
+            self.screen.blit(head_icon, (tx - head_icon.get_width() - 10,
+                                         title_y + (title.get_height() - head_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, title_y))
 
-        back_rect = pygame.Rect(20, 20, 120, 40)
+        back_rect = pygame.Rect(20, 20, 130, 40)
         back = Button(back_rect, t('lobby.leave'), self.menu_font_small,
-                      kind='danger', border_radius=6,
+                      kind='danger', border_radius=6, icon='log-out',
                       callback=self._leave_lobby)
         back.draw(self.screen, mouse_pos)
         self._lobby_actions.append((back_rect, self._leave_lobby))
@@ -1237,11 +1298,23 @@ class Game:
         settings = self._lobby_state.get('settings', {})
         players = self._lobby_state.get('players', [])
 
+        # Иконки для строк игроков
+        crown_icon = get_icon('crown', 16, (255, 200, 60))
+        bot_icon = get_icon('bot', 16, COLOR_UI_TEXT_DIM)
+        you_icon = get_icon('user-round', 16, (0, 200, 255))
+        ready_icon = get_icon('check', 15, (60, 255, 120))
+        kick_icon = get_icon('x', 13, COLOR_UI_TEXT)
+
         # === Игроки ===
         panel_rect = pygame.Rect(cx - 330, 90, 660, 60 + len(players) * 46 + 16)
         draw_panel(self.screen, panel_rect)
+        hdr_icon = get_icon('users', 15, COLOR_UI_TEXT_DIM)
         hdr = self.menu_font_small.render(t('lobby.players'), True, COLOR_UI_TEXT_DIM)
-        self.screen.blit(hdr, (panel_rect.x + 16, panel_rect.y + 10))
+        hx = panel_rect.x + 16
+        if hdr_icon:
+            self.screen.blit(hdr_icon, (hx, panel_rect.y + 12))
+            hx += hdr_icon.get_width() + 6
+        self.screen.blit(hdr, (hx, panel_rect.y + 10))
 
         y = panel_rect.y + 44
         for p in players:
@@ -1249,33 +1322,45 @@ class Game:
             color_rect = pygame.Rect(panel_rect.x + 16, y + 6, 28, 28)
             pygame.draw.rect(self.screen, PLAYER_COLORS[p['color'] % 8],
                              color_rect, border_radius=6)
+            # Иконки статуса перед именем
+            prefix_x = panel_rect.x + 58
+            if pid == host_id and crown_icon:
+                self.screen.blit(crown_icon, (prefix_x, y + 9))
+                prefix_x += crown_icon.get_width() + 4
+            if p['is_ai'] and bot_icon:
+                self.screen.blit(bot_icon, (prefix_x, y + 9))
+                prefix_x += bot_icon.get_width() + 4
             name = p['name']
-            if pid == host_id:
-                name = '♛ ' + name
-            if p['is_ai']:
-                name = '🤖 ' + name
-            if pid == my_id:
-                name += '  ←'
             ntext = self.menu_font_medium.render(name, True, COLOR_UI_TEXT)
-            self.screen.blit(ntext, (panel_rect.x + 58, y + 6))
+            self.screen.blit(ntext, (prefix_x, y + 6))
+            name_end = prefix_x + ntext.get_width()
+
+            if pid == my_id and you_icon:
+                self.screen.blit(you_icon, (name_end + 6, y + 9))
 
             if p['is_ai']:
                 rtxt = self.menu_font_small.render('CPU', True, COLOR_UI_TEXT_DIM)
                 self.screen.blit(rtxt, (panel_rect.right - 110, y + 12))
             else:
                 ready = p['ready'] or pid == host_id
+                rcolor = (60, 255, 120) if ready else COLOR_UI_TEXT_DIM
+                if ready and ready_icon:
+                    self.screen.blit(ready_icon, (panel_rect.right - 160, y + 11))
+                    rx = panel_rect.right - 150
+                else:
+                    rx = panel_rect.right - 150
                 rtxt = self.menu_font_small.render(
-                    '✔ ' + t('lobby.ready') if ready else t('lobby.not_ready'),
-                    True, (60, 255, 120) if ready else COLOR_UI_TEXT_DIM)
-                self.screen.blit(rtxt, (panel_rect.right - 150, y + 12))
+                    t('lobby.ready') if ready else t('lobby.not_ready'),
+                    True, rcolor)
+                self.screen.blit(rtxt, (rx, y + 12))
 
             if is_host and pid != my_id:
                 kick_rect = pygame.Rect(panel_rect.right - 52, y + 8, 26, 24)
                 pygame.draw.rect(self.screen, (90, 40, 40), kick_rect,
                                  border_radius=4)
-                xt = self.menu_font_small.render('✕', True, COLOR_UI_TEXT)
-                self.screen.blit(xt, (kick_rect.centerx - xt.get_width() // 2,
-                                      kick_rect.centery - xt.get_height() // 2))
+                if kick_icon:
+                    self.screen.blit(kick_icon, (kick_rect.centerx - kick_icon.get_width() // 2,
+                                                 kick_rect.centery - kick_icon.get_height() // 2))
                 self._lobby_buttons[f'kick:{pid}'] = True
 
             y += 46
@@ -1325,7 +1410,7 @@ class Game:
             add_rect = pygame.Rect(cx - 500, btn_y, 200, 48)
             can_add = len(players) < 4
             add = Button(add_rect, t('lobby.add_ai'), self.menu_font_small,
-                         kind='neutral' if can_add else 'neutral')
+                         kind='neutral', icon='plus')
             add.draw(self.screen, mouse_pos, enabled=can_add)
             if can_add:
                 self._lobby_actions.append((add_rect, lambda: self.server.add_ai_slot()))
@@ -1333,7 +1418,7 @@ class Game:
             start_rect = pygame.Rect(cx - 120, btn_y, 240, 48)
             can_start = all_ready and len(players) >= 2
             start = Button(start_rect, t('lobby.start'), self.menu_font_medium,
-                           kind='accent')
+                           kind='accent', icon='play')
             start.draw(self.screen, mouse_pos, enabled=can_start)
             if can_start:
                 self._lobby_actions.append((start_rect, lambda: self.server.try_start_game(host_id)))
@@ -1342,7 +1427,8 @@ class Game:
             ready = Button(ready_rect,
                            t('lobby.iam_ready') if self._mp_ready
                            else t('lobby.iam_not_ready'),
-                           self.menu_font_medium, kind='success')
+                           self.menu_font_medium, kind='success',
+                           icon='check' if self._mp_ready else 'x')
             ready.draw(self.screen, mouse_pos, selected=self._mp_ready)
             self._lobby_actions.append((ready_rect, self._toggle_ready))
 
@@ -1485,6 +1571,12 @@ class Game:
         # Заголовок
         title = self.menu_font_large.render(GAME_TITLE, True, COLOR_UI_TEXT)
         self.screen.blit(title, (cx - title.get_width() // 2, cy - 110))
+
+        # Крутящаяся иконка-спиннер над статусом
+        loader_icon = get_icon('loader', 30, COLOR_UI_ACCENT)
+        if loader_icon is not None:
+            spin = pygame.transform.rotozoom(loader_icon, self.menu_time * 4, 1.0)
+            self.screen.blit(spin, (cx - spin.get_width() // 2, cy - 92))
 
         # Анимированное описание этапа
         dots = '.' * (1 + int(self.menu_time * 2) % 3)
@@ -1857,8 +1949,13 @@ class Game:
         pygame.draw.rect(self.screen, (255, 170, 40), panel, 2, border_radius=10)
 
         cx = panel.centerx
+        title_icon = get_icon('flag', 20, (255, 200, 60))
         title = self.menu_font_medium.render(t('surrender.title'), True, (255, 200, 60))
-        self.screen.blit(title, (cx - title.get_width() // 2, panel_y + 12))
+        tx = cx - title.get_width() // 2
+        if title_icon is not None:
+            self.screen.blit(title_icon, (tx - title_icon.get_width() - 8,
+                                          panel_y + 12 + (self.menu_font_medium.get_height() - title_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, panel_y + 12))
 
         hint = self.menu_font_small.render(t('surrender.hint'), True, COLOR_UI_TEXT_DIM)
         self.screen.blit(hint, (cx - hint.get_width() // 2, panel_y + 42))
@@ -1870,15 +1967,22 @@ class Game:
         dec_rect = pygame.Rect(panel_x + panel_w - btn_w - 26, btn_y, btn_w, btn_h)
         self._surrender_rects = {'accept': acc_rect, 'decline': dec_rect}
 
-        for rect, label, base_color in (
-                (acc_rect, t('surrender.accept'), (30, 110, 60)),
-                (dec_rect, t('surrender.decline'), (140, 45, 40))):
+        acc_icon = get_icon('check', 18, (220, 255, 220))
+        dec_icon = get_icon('swords', 18, (255, 200, 200))
+
+        for rect, label, base_color, icon in (
+                (acc_rect, t('surrender.accept'), (30, 110, 60), acc_icon),
+                (dec_rect, t('surrender.decline'), (140, 45, 40), dec_icon)):
             color = brighten_color(base_color, 30) if rect.collidepoint(mouse_pos) else base_color
             pygame.draw.rect(self.screen, color, rect, border_radius=8)
             pygame.draw.rect(self.screen, brighten_color(base_color, 60), rect, 2, border_radius=8)
             text = self.menu_font_small.render(label, True, COLOR_UI_TEXT)
-            self.screen.blit(text, (rect.centerx - text.get_width() // 2,
-                                    rect.centery - text.get_height() // 2))
+            if icon is not None:
+                self.screen.blit(icon, (rect.x + 14, rect.centery - icon.get_height() // 2))
+                text_x = rect.x + 14 + icon.get_width() + 8
+            else:
+                text_x = rect.x + 14
+            self.screen.blit(text, (text_x, rect.centery - text.get_height() // 2))
 
     def _check_victory(self):
         gs = self.game_state
@@ -2190,14 +2294,19 @@ class Game:
 
         # ===== ПРЕДУПРЕЖДЕНИЕ О РАССИНХРОНЕ =====
         if self._desync_detected:
+            warn_icon = get_icon('alert-triangle', 18, COLOR_UI_DANGER)
             warn = self.menu_font_medium.render(t('mp.desync'), True,
                                                 COLOR_UI_DANGER)
-            bw = warn.get_width() + 30
+            bw = warn.get_width() + 30 + (warn_icon.get_width() + 8 if warn_icon else 0)
             bx = (self.screen_w - bw) // 2
             bar = pygame.Surface((bw, 34), pygame.SRCALPHA)
             bar.fill((60, 10, 10, 200))
             self.screen.blit(bar, (bx, 66))
-            self.screen.blit(warn, (bx + 15, 70))
+            wx = bx + 15
+            if warn_icon is not None:
+                self.screen.blit(warn_icon, (wx, 70 + (34 - warn_icon.get_height()) // 2))
+                wx += warn_icon.get_width() + 8
+            self.screen.blit(warn, (wx, 70))
 
         # ===== ДЕБАГ =====
         if gs.debug_mode:
@@ -2370,11 +2479,17 @@ class Game:
         overlay.fill((0, 0, 0, 160))
         self.screen.blit(overlay, (0, 0))
 
+        # Заголовок с иконкой
+        title_icon = get_icon('pause', 26, COLOR_UI_TEXT)
         title = self.menu_font_large.render(t('pause.title'), True, COLOR_UI_TEXT)
-        self.screen.blit(title, (self.screen_w // 2 - title.get_width() // 2, 80))
+        tx = self.screen_w // 2 - title.get_width() // 2
+        if title_icon is not None:
+            self.screen.blit(title_icon, (tx - title_icon.get_width() - 10,
+                                          80 + (title.get_height() - title_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, 80))
 
         cx = self.screen_w // 2
-        btn_w = 280
+        btn_w = 300
         btn_h = 50
         start_y = self.screen_h // 2 - 80
         mouse_pos = pygame.mouse.get_pos()
@@ -2382,25 +2497,27 @@ class Game:
         votes = len(self.pause_votes)
         needed = self.total_players
 
-        labels = [
-            f"{t('pause.continue')} ({votes}/{needed})",
-            t('pause.settings'),
-            t('pause.main_menu'),
-            t('pause.quit')
+        items = [
+            (f"{t('pause.continue')} ({votes}/{needed})", 'play'),
+            (t('pause.settings'), 'settings'),
+            (t('pause.main_menu'), 'home'),
+            (t('pause.quit'), 'power'),
         ]
 
-        for i, label in enumerate(labels):
+        for i, (label, icon_name) in enumerate(items):
             rect = pygame.Rect(cx - btn_w // 2, start_y + i * 65, btn_w, btn_h)
             hovered = rect.collidepoint(mouse_pos)
             color = (0, 100, 180) if hovered else (30, 40, 55)
             pygame.draw.rect(self.screen, color, rect, border_radius=8)
             pygame.draw.rect(self.screen, (60, 80, 100), rect, 2, border_radius=8)
 
+            icon = get_icon(icon_name, 18, COLOR_UI_TEXT)
             text = self.menu_font_medium.render(label, True, COLOR_UI_TEXT)
-            self.screen.blit(text, (
-                rect.centerx - text.get_width() // 2,
-                rect.centery - text.get_height() // 2
-            ))
+            ix = rect.x + 16
+            if icon is not None:
+                self.screen.blit(icon, (ix, rect.centery - icon.get_height() // 2))
+                ix += icon.get_width() + 10
+            self.screen.blit(text, (ix, rect.centery - text.get_height() // 2))
 
     # ========================================
     # SETTINGS
@@ -2451,47 +2568,67 @@ class Game:
 
     def _get_settings_items(self):
         return [
-            {'label': t('settings.header_display'), 'type': 'header'},
-            {'label': t('settings.fullscreen'), 'key': 'fullscreen', 'type': 'toggle'},
-            {'label': t('settings.vsync'), 'key': 'vsync', 'type': 'toggle'},
+            {'label': t('settings.header_display'), 'type': 'header', 'icon': 'monitor'},
+            {'label': t('settings.fullscreen'), 'key': 'fullscreen', 'type': 'toggle',
+             'icon': 'monitor'},
+            {'label': t('settings.vsync'), 'key': 'vsync', 'type': 'toggle',
+             'icon': 'refresh-cw'},
             {'label': t('settings.fps_limit'), 'key': 'fps_limit', 'type': 'choice',
-             'options': [30, 60, 120, 0]},
-            {'label': t('settings.header_camera'), 'type': 'header'},
-            {'label': t('settings.edge_scrolling'), 'key': 'edge_scrolling', 'type': 'toggle'},
-            {'label': t('settings.invert_zoom'), 'key': 'invert_zoom', 'type': 'toggle'},
-            {'label': t('settings.lock_mouse'), 'key': 'lock_mouse', 'type': 'toggle'},
-            {'label': t('settings.header_interface'), 'type': 'header'},
+             'options': [30, 60, 120, 0], 'icon': 'gauge'},
+            {'label': t('settings.header_camera'), 'type': 'header', 'icon': 'camera'},
+            {'label': t('settings.edge_scrolling'), 'key': 'edge_scrolling', 'type': 'toggle',
+             'icon': 'arrow-right'},
+            {'label': t('settings.invert_zoom'), 'key': 'invert_zoom', 'type': 'toggle',
+             'icon': 'move'},
+            {'label': t('settings.lock_mouse'), 'key': 'lock_mouse', 'type': 'toggle',
+             'icon': 'crosshair'},
+            {'label': t('settings.header_interface'), 'type': 'header', 'icon': 'palette'},
             {'label': t('settings.hp_bars'), 'key': 'hp_bar_mode', 'type': 'choice',
-             'options': ['always', 'damaged', 'selected', 'alt']},
+             'options': ['always', 'damaged', 'selected', 'alt'], 'icon': 'heart'},
             {'label': t('settings.grid_overlay'), 'key': 'show_grid', 'type': 'choice',
-             'options': ['never', 'building', 'always']},
-            {'label': t('settings.header_gameplay'), 'type': 'header'},
-            {'label': t('settings.rmb_auto_repeat'), 'key': 'rmb_auto_repeat', 'type': 'toggle'},
-            {'label': t('settings.header_audio'), 'type': 'header'},
-            {'label': t('settings.minimize_sound'), 'key': 'minimize_sound', 'type': 'toggle'},
-            {'label': t('settings.header_network'), 'type': 'header'},
-            {'label': t('settings.net_stats'), 'key': 'show_net_graph', 'type': 'toggle'},
-            {'label': t('settings.auto_pause_desync'), 'key': 'auto_pause_desync', 'type': 'toggle'},
-            {'label': t('settings.header_language'), 'type': 'header'},
+             'options': ['never', 'building', 'always'], 'icon': 'grid'},
+            {'label': t('settings.header_gameplay'), 'type': 'header', 'icon': 'gamepad-2'},
+            {'label': t('settings.rmb_auto_repeat'), 'key': 'rmb_auto_repeat', 'type': 'toggle',
+             'icon': 'crosshair'},
+            {'label': t('settings.header_audio'), 'type': 'header', 'icon': 'volume'},
+            {'label': t('settings.minimize_sound'), 'key': 'minimize_sound', 'type': 'toggle',
+             'icon': 'volume'},
+            {'label': t('settings.header_network'), 'type': 'header', 'icon': 'wifi'},
+            {'label': t('settings.net_stats'), 'key': 'show_net_graph', 'type': 'toggle',
+             'icon': 'wifi'},
+            {'label': t('settings.auto_pause_desync'), 'key': 'auto_pause_desync', 'type': 'toggle',
+             'icon': 'alert-triangle'},
+            {'label': t('settings.header_language'), 'type': 'header', 'icon': 'languages'},
             {'label': t('settings.language'), 'key': 'language', 'type': 'choice',
-             'options': ['en', 'ru']},
+             'options': ['en', 'ru'], 'icon': 'languages'},
         ]
 
     def _render_settings(self):
         self.screen.fill(COLOR_BG)
 
+        # Заголовок с иконкой
+        head_icon = get_icon('settings', 26, (0, 180, 255))
         title = self.menu_font_large.render(t('settings.title'), True, (0, 180, 255))
-        self.screen.blit(title, (self.screen_w // 2 - title.get_width() // 2, 25))
+        tx = self.screen_w // 2 - title.get_width() // 2
+        if head_icon is not None:
+            self.screen.blit(head_icon, (tx - head_icon.get_width() - 10,
+                                         25 + (title.get_height() - head_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, 25))
 
-        # Кнопка Back
-        back_rect = pygame.Rect(20, 20, 120, 40)
+        # Кнопка Back с иконкой
+        back_rect = pygame.Rect(20, 20, 130, 40)
         mouse_pos = pygame.mouse.get_pos()
         back_hover = back_rect.collidepoint(mouse_pos)
         pygame.draw.rect(self.screen, (0, 100, 160) if back_hover else (30, 40, 55),
                          back_rect, border_radius=6)
         pygame.draw.rect(self.screen, (60, 80, 100), back_rect, 1, border_radius=6)
+        back_icon = get_icon('arrow-left', 16, COLOR_UI_TEXT)
         back_text = self.menu_font_small.render(t('settings.back'), True, COLOR_UI_TEXT)
-        self.screen.blit(back_text, (back_rect.x + 15, back_rect.y + 10))
+        bx = back_rect.x + 12
+        if back_icon is not None:
+            self.screen.blit(back_icon, (bx, back_rect.centery - back_icon.get_height() // 2))
+            bx += back_icon.get_width() + 6
+        self.screen.blit(back_text, (bx, back_rect.y + 10))
 
         # Настройки
         settings_y = 110 - self.settings_scroll
@@ -2505,12 +2642,22 @@ class Game:
                 continue
 
             if item['type'] == 'header':
+                icon = get_icon(item.get('icon'), 18, (0, 150, 220))
                 text = self.menu_font_medium.render(item['label'], True, (0, 150, 220))
-                self.screen.blit(text, (30, iy + 5))
+                ix = 30
+                if icon is not None:
+                    self.screen.blit(icon, (ix, iy + 7))
+                    ix += icon.get_width() + 8
+                self.screen.blit(text, (ix, iy + 5))
 
             elif item['type'] == 'toggle':
+                icon = get_icon(item.get('icon'), 16, COLOR_UI_TEXT)
                 text = font.render(item['label'], True, COLOR_UI_TEXT)
-                self.screen.blit(text, (60, iy + 10))
+                ix = 60
+                if icon is not None:
+                    self.screen.blit(icon, (ix, iy + 12))
+                    ix += icon.get_width() + 8
+                self.screen.blit(text, (ix, iy + 10))
 
                 value = game_settings.get(item['key'])
                 toggle_rect = pygame.Rect(450, iy + 5, 60, 28)
@@ -2518,10 +2665,20 @@ class Game:
                 pygame.draw.rect(self.screen, bg_color, toggle_rect, border_radius=14)
                 knob_x = toggle_rect.x + 38 if value else toggle_rect.x + 22
                 pygame.draw.circle(self.screen, (255, 255, 255), (knob_x, iy + 19), 9)
+                # Иконка в кнобке переключателя
+                check_icon = get_icon('check', 12, (255, 255, 255))
+                if check_icon is not None and value:
+                    self.screen.blit(check_icon, (knob_x - check_icon.get_width() // 2,
+                                                  iy + 19 - check_icon.get_height() // 2))
 
             elif item['type'] == 'choice':
+                icon = get_icon(item.get('icon'), 16, COLOR_UI_TEXT)
                 text = font.render(item['label'], True, COLOR_UI_TEXT)
-                self.screen.blit(text, (60, iy + 10))
+                ix = 60
+                if icon is not None:
+                    self.screen.blit(icon, (ix, iy + 12))
+                    ix += icon.get_width() + 8
+                self.screen.blit(text, (ix, iy + 10))
 
                 current = game_settings.get(item['key'])
                 for j, option in enumerate(item['options']):
@@ -2531,8 +2688,14 @@ class Game:
                     pygame.draw.rect(self.screen, color, opt_rect, border_radius=4)
                     pygame.draw.rect(self.screen, (60, 80, 100), opt_rect, 1, border_radius=4)
 
-                    label = str(option) if option != 0 else "∞"
-                    opt_text = font.render(label, True, COLOR_UI_TEXT)
+                    if option == 0:
+                        # Бесконечность — иконка, не символ
+                        inf_icon = get_icon('infinity', 16, COLOR_UI_TEXT)
+                        if inf_icon is not None:
+                            self.screen.blit(inf_icon, (opt_rect.centerx - inf_icon.get_width() // 2,
+                                                        opt_rect.centery - inf_icon.get_height() // 2))
+                        continue
+                    opt_text = font.render(str(option), True, COLOR_UI_TEXT)
                     self.screen.blit(opt_text, (
                         opt_rect.centerx - opt_text.get_width() // 2,
                         opt_rect.centery - opt_text.get_height() // 2
@@ -2558,13 +2721,28 @@ class Game:
         if result == 'victory':
             color = (0, 255, 120)
             text = t('gameover.victory')
+            icon_name = 'trophy'
         else:
             color = (255, 60, 60)
             text = t('gameover.defeat')
+            icon_name = 'skull'
 
+        # Заголовок с большой иконкой
         title = self.menu_font_large.render(text, True, color)
-        self.screen.blit(title, (self.screen_w // 2 - title.get_width() // 2,
-                                 self.screen_h // 2 - 80))
+        title_icon = get_icon(icon_name, 48, color)
+        tx = self.screen_w // 2 - title.get_width() // 2
+        if title_icon is not None:
+            # Свечение за иконкой
+            glow = pygame.Surface((title_icon.get_width() + 24, title_icon.get_height() + 24),
+                                  pygame.SRCALPHA)
+            pygame.draw.circle(glow, (*color, 40),
+                               (glow.get_width() // 2, glow.get_height() // 2),
+                               title_icon.get_width() // 2 + 6)
+            self.screen.blit(glow, (tx - title_icon.get_width() // 2 - 12,
+                                    self.screen_h // 2 - 80 - 12))
+            self.screen.blit(title_icon, (tx - title_icon.get_width() - 16,
+                                          self.screen_h // 2 - 80 + (title.get_height() - title_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, self.screen_h // 2 - 80))
 
         if self.game_state:
             gs = self.game_state
@@ -2573,17 +2751,22 @@ class Game:
                 mins = int(gs.game_time // 60)
                 secs = int(gs.game_time % 60)
                 stats = [
-                    t('gameover.time', mins=mins, secs=secs),
-                    t('gameover.titan_plasma', titan=player.total_titan_mined, plasma=player.total_plasma_mined),
-                    t('gameover.units_stats', produced=player.units_produced, lost=player.units_lost),
-                    t('gameover.buildings_stats', built=player.buildings_built, lost=player.buildings_lost),
+                    (t('gameover.time', mins=mins, secs=secs), 'clock'),
+                    (t('gameover.titan_plasma', titan=player.total_titan_mined, plasma=player.total_plasma_mined), 'gem'),
+                    (t('gameover.units_stats', produced=player.units_produced, lost=player.units_lost), 'swords'),
+                    (t('gameover.buildings_stats', built=player.buildings_built, lost=player.buildings_lost), 'home'),
                 ]
                 if getattr(self, '_bot_surrendered', False) and result == 'victory':
-                    stats.insert(1, t('gameover.surrender'))
-                for i, stat in enumerate(stats):
+                    stats.insert(1, (t('gameover.surrender'), 'flag'))
+                for i, (stat, stat_icon) in enumerate(stats):
+                    icon = get_icon(stat_icon, 14, COLOR_UI_TEXT_DIM)
                     text = self.menu_font_small.render(stat, True, COLOR_UI_TEXT_DIM)
-                    self.screen.blit(text, (self.screen_w // 2 - text.get_width() // 2,
-                                           self.screen_h // 2 + i * 28))
+                    sx = self.screen_w // 2 - text.get_width() // 2
+                    if icon is not None:
+                        self.screen.blit(icon, (sx - icon.get_width() - 6,
+                                                self.screen_h // 2 + i * 28 + 2))
+                        sx -= icon.get_width() + 6
+                    self.screen.blit(text, (sx, self.screen_h // 2 + i * 28))
 
         hint = self.menu_font_small.render(
             t('gameover.click_hint'), True, COLOR_UI_TEXT_DIM
@@ -2621,33 +2804,40 @@ class Game:
 
         cx = self.screen_w // 2
 
-        # Title
+        # Title with icon
+        title_icon = get_icon('languages', 30, (0, 200, 255))
         title = self.menu_font_large.render(
             "Select Language / Выберите язык", True, (0, 200, 255)
         )
-        self.screen.blit(title, (cx - title.get_width() // 2, self.screen_h // 2 - 140))
+        tx = cx - title.get_width() // 2
+        if title_icon is not None:
+            self.screen.blit(title_icon, (tx - title_icon.get_width() - 12,
+                                          self.screen_h // 2 - 140 + (title.get_height() - title_icon.get_height()) // 2))
+        self.screen.blit(title, (tx, self.screen_h // 2 - 140))
 
-        btn_w = 300
+        btn_w = 320
         btn_h = 70
         start_y = self.screen_h // 2 - 30
         mouse_pos = pygame.mouse.get_pos()
 
         langs = [
-            ('[EN]  English', 'en'),
-            ('[RU]  Русский', 'ru'),
+            ('English', 'en', 'globe'),
+            ('Русский', 'ru', 'globe'),
         ]
-        for i, (label, _) in enumerate(langs):
+        for i, (label, _code, icon_name) in enumerate(langs):
             rect = pygame.Rect(cx - btn_w // 2, start_y + i * 90, btn_w, btn_h)
             hovered = rect.collidepoint(mouse_pos)
             color = (0, 120, 200) if hovered else (30, 45, 60)
             pygame.draw.rect(self.screen, color, rect, border_radius=12)
             pygame.draw.rect(self.screen, (0, 150, 220), rect, 2, border_radius=12)
 
+            icon = get_icon(icon_name, 24, COLOR_UI_TEXT)
             text = self.menu_font_medium.render(label, True, COLOR_UI_TEXT)
-            self.screen.blit(text, (
-                rect.centerx - text.get_width() // 2,
-                rect.centery - text.get_height() // 2
-            ))
+            ix = rect.x + 24
+            if icon is not None:
+                self.screen.blit(icon, (ix, rect.centery - icon.get_height() // 2))
+                ix += icon.get_width() + 12
+            self.screen.blit(text, (ix, rect.centery - text.get_height() // 2))
 
 # ========================================
 # Утилита для цветов (используется в меню)

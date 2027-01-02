@@ -15,32 +15,32 @@ TRANSLATIONS = {
         'ru': 'Научно-фантастическая стратегия в реальном времени',
     },
     'menu.singleplayer': {
-        'en': '▶  Singleplayer',
-        'ru': '▶  Одиночная игра',
+        'en': 'Singleplayer',
+        'ru': 'Одиночная игра',
     },
     'menu.multiplayer': {
-        'en': '🌐  Multiplayer',
-        'ru': '🌐  Мультиплеер',
+        'en': 'Multiplayer',
+        'ru': 'Мультиплеер',
     },
     'menu.settings': {
-        'en': '⚙  Settings',
-        'ru': '⚙  Настройки',
+        'en': 'Settings',
+        'ru': 'Настройки',
     },
     'menu.quit': {
-        'en': '✕  Quit',
-        'ru': '✕  Выход',
+        'en': 'Quit',
+        'ru': 'Выход',
     },
 
     # ============================
     # CREATE MATCH SCREEN
     # ============================
     'create.title': {
-        'en': '⚔  Create Battle',
-        'ru': '⚔  Создание битвы',
+        'en': 'Create Battle',
+        'ru': 'Создание битвы',
     },
     'create.start': {
-        'en': '▶  START BATTLE',
-        'ru': '▶  НАЧАТЬ БИТВУ',
+        'en': 'START BATTLE',
+        'ru': 'НАЧАТЬ БИТВУ',
     },
     'create.opponents': {
         'en': 'Opponents (AI)',
@@ -108,14 +108,14 @@ TRANSLATIONS = {
     # ============================
     # МУЛЬТИПЛЕЕР И ЛОББИ
     # ============================
-    'mp.title': {'en': '🌐  Multiplayer', 'ru': '🌐  Мультиплеер'},
+    'mp.title': {'en': 'Multiplayer', 'ru': 'Мультиплеер'},
     'mp.name': {'en': 'Your name', 'ru': 'Ваше имя'},
     'mp.color': {'en': 'Color', 'ru': 'Цвет'},
     'mp.address': {'en': "Host address (IP:port)", 'ru': 'Адрес хоста (IP:порт)'},
     'mp.hint': {'en': 'Same port as the host · default 5555',
                 'ru': 'Тот же порт, что у хоста · по умолчанию 5555'},
-    'mp.host': {'en': '▲  Host Game', 'ru': '▲  Создать игру'},
-    'mp.join': {'en': '⇢  Join Game', 'ru': '⇢  Подключиться'},
+    'mp.host': {'en': 'Host Game', 'ru': 'Создать игру'},
+    'mp.join': {'en': 'Join Game', 'ru': 'Подключиться'},
     'mp.conn_failed': {'en': 'Connection failed — check IP/port',
                        'ru': 'Не удалось подключиться — проверьте IP/порт'},
     'mp.connecting': {'en': 'Connecting...', 'ru': 'Подключение...'},
@@ -126,17 +126,17 @@ TRANSLATIONS = {
     'mp.peer_left': {'en': '{name} has left the match',
                      'ru': '{name} покинул матч'},
     'mp.paused_by': {'en': 'paused the game', 'ru': 'приостановил игру'},
-    'mp.desync': {'en': '⚠ Desync detected — states differ between players',
-                  'ru': '⚠ Рассинхрон — состояние игроков различается'},
-    'lobby.title': {'en': '⚡  Lobby', 'ru': '⚡  Лобби'},
+    'mp.desync': {'en': 'Desync detected — states differ between players',
+                  'ru': 'Рассинхрон — состояние игроков различается'},
+    'lobby.title': {'en': 'Lobby', 'ru': 'Лобби'},
     'lobby.players': {'en': 'Players', 'ru': 'Игроки'},
     'lobby.ready': {'en': 'Ready', 'ru': 'Готов'},
     'lobby.not_ready': {'en': 'Not ready', 'ru': 'Не готов'},
-    'lobby.leave': {'en': '← Leave', 'ru': '← Выйти'},
+    'lobby.leave': {'en': 'Leave', 'ru': 'Выйти'},
     'lobby.add_ai': {'en': '+ AI slot', 'ru': '+ Слот с ИИ'},
-    'lobby.start': {'en': '▶  START', 'ru': '▶  СТАРТ'},
-    'lobby.iam_ready': {'en': '✔  Ready', 'ru': '✔  Готов'},
-    'lobby.iam_not_ready': {'en': '✖  Not ready', 'ru': '✖  Не готов'},
+    'lobby.start': {'en': 'START', 'ru': 'СТАРТ'},
+    'lobby.iam_ready': {'en': 'Ready', 'ru': 'Готов'},
+    'lobby.iam_not_ready': {'en': 'Not ready', 'ru': 'Не готов'},
     'lobby.host_sets': {'en': 'Only the host can change settings',
                         'ru': 'Настройки меняет только хост'},
     'lobby.port_hint': {'en': 'Server on port {port} — tell friends your IP',
@@ -146,20 +146,20 @@ TRANSLATIONS = {
     # СДАЧА БОТА
     # ============================
     'surrender.title': {
-        'en': '⚑  The enemy requests surrender!',
-        'ru': '⚑  Противник просит о сдаче!',
+        'en': 'The enemy requests surrender!',
+        'ru': 'Противник просит о сдаче!',
     },
     'surrender.hint': {
         'en': 'Their army is doomed. Accept victory or make them fight on.',
         'ru': 'Их армия обречена. Примите победу или заставьте их драться.',
     },
     'surrender.accept': {
-        'en': '✔ Accept Victory',
-        'ru': '✔ Принять победу',
+        'en': 'Accept Victory',
+        'ru': 'Принять победу',
     },
     'surrender.decline': {
-        'en': '⚔ Force Them to Fight',
-        'ru': '⚔ Заставить играть дальше',
+        'en': 'Force Them to Fight',
+        'ru': 'Заставить играть дальше',
     },
     'gameover.surrender': {
         'en': 'The enemy surrendered',
@@ -226,36 +226,36 @@ TRANSLATIONS = {
     # PAUSE MENU
     # ============================
     'pause.title': {
-        'en': '⏸ PAUSED',
-        'ru': '⏸ ПАУЗА',
+        'en': 'PAUSED',
+        'ru': 'ПАУЗА',
     },
     'pause.continue': {
-        'en': '▶ Continue',
-        'ru': '▶ Продолжить',
+        'en': 'Continue',
+        'ru': 'Продолжить',
     },
     'pause.settings': {
-        'en': '⚙ Settings',
-        'ru': '⚙ Настройки',
+        'en': 'Settings',
+        'ru': 'Настройки',
     },
     'pause.main_menu': {
-        'en': '🏠 Main Menu',
-        'ru': '🏠 Главное меню',
+        'en': 'Main Menu',
+        'ru': 'Главное меню',
     },
     'pause.quit': {
-        'en': '✕ Quit',
-        'ru': '✕ Выход',
+        'en': 'Quit',
+        'ru': 'Выход',
     },
 
     # ============================
     # GAME OVER
     # ============================
     'gameover.victory': {
-        'en': '🏆 VICTORY!',
-        'ru': '🏆 ПОБЕДА!',
+        'en': 'VICTORY!',
+        'ru': 'ПОБЕДА!',
     },
     'gameover.defeat': {
-        'en': '💀 DEFEAT',
-        'ru': '💀 ПОРАЖЕНИЕ',
+        'en': 'DEFEAT',
+        'ru': 'ПОРАЖЕНИЕ',
     },
     'gameover.time': {
         'en': 'Time: {mins}m {secs}s',
@@ -282,16 +282,16 @@ TRANSLATIONS = {
     # SETTINGS
     # ============================
     'settings.title': {
-        'en': '⚙ Settings',
-        'ru': '⚙ Настройки',
+        'en': 'Settings',
+        'ru': 'Настройки',
     },
     'settings.back': {
-        'en': '← Back',
-        'ru': '← Назад',
+        'en': 'Back',
+        'ru': 'Назад',
     },
     'settings.header_display': {
-        'en': '─── Display ───',
-        'ru': '─── Экран ───',
+        'en': 'Display',
+        'ru': 'Экран',
     },
     'settings.fullscreen': {
         'en': 'Fullscreen',
@@ -306,8 +306,8 @@ TRANSLATIONS = {
         'ru': 'Лимит FPS',
     },
     'settings.header_camera': {
-        'en': '─── Camera ───',
-        'ru': '─── Камера ───',
+        'en': 'Camera',
+        'ru': 'Камера',
     },
     'settings.edge_scrolling': {
         'en': 'Edge Scrolling',
@@ -322,8 +322,8 @@ TRANSLATIONS = {
         'ru': 'Захват мыши',
     },
     'settings.header_interface': {
-        'en': '─── Interface ───',
-        'ru': '─── Интерфейс ───',
+        'en': 'Interface',
+        'ru': 'Интерфейс',
     },
     'settings.hp_bars': {
         'en': 'HP Bars',
@@ -362,24 +362,24 @@ TRANSLATIONS = {
         'ru': 'всегда',
     },
     'settings.header_gameplay': {
-        'en': '─── Gameplay ───',
-        'ru': '─── Геймплей ───',
+        'en': 'Gameplay',
+        'ru': 'Геймплей',
     },
     'settings.rmb_auto_repeat': {
         'en': 'RMB Auto-Repeat (Dota 2 style)',
         'ru': 'Автоповтор ПКМ (как в Dota 2)',
     },
     'settings.header_audio': {
-        'en': '─── Audio ───',
-        'ru': '─── Звук ───',
+        'en': 'Audio',
+        'ru': 'Звук',
     },
     'settings.minimize_sound': {
         'en': 'Sound When Minimized',
         'ru': 'Звук при свёрнутом окне',
     },
     'settings.header_network': {
-        'en': '─── Network ───',
-        'ru': '─── Сеть ───',
+        'en': 'Network',
+        'ru': 'Сеть',
     },
     'settings.net_stats': {
         'en': 'Show Net Stats',
@@ -390,8 +390,8 @@ TRANSLATIONS = {
         'ru': 'Авто-пауза при рассинхронизации',
     },
     'settings.header_language': {
-        'en': '─── Language ───',
-        'ru': '─── Язык ───',
+        'en': 'Language',
+        'ru': 'Язык',
     },
     'settings.language': {
         'en': 'Language',
@@ -410,20 +410,20 @@ TRANSLATIONS = {
         'ru': 'Стойка: {stance}',
     },
     'hud.build_tab_economy': {
-        'en': '🏠 Economy',
-        'ru': '🏠 Экономика',
+        'en': 'Economy',
+        'ru': 'Экономика',
     },
     'hud.build_tab_military': {
-        'en': '⚔ Military',
-        'ru': '⚔ Военные',
+        'en': 'Military',
+        'ru': 'Военные',
     },
     'hud.build_tab_research': {
-        'en': '🔬 Research',
-        'ru': '🔬 Исследования',
+        'en': 'Research',
+        'ru': 'Исследования',
     },
     'hud.build_tab_defense': {
-        'en': '🛡 Defense',
-        'ru': '🛡 Оборона',
+        'en': 'Defense',
+        'ru': 'Оборона',
     },
 
     # ============================
@@ -729,12 +729,12 @@ TRANSLATIONS = {
     # HUD LABELS
     # ============================
     'hud.titan': {
-        'en': '⛏ Titan: {amount}',
-        'ru': '⛏ Титан: {amount}',
+        'en': 'Titan: {amount}',
+        'ru': 'Титан: {amount}',
     },
     'hud.plasma': {
-        'en': '⚡ Plasma: {amount}',
-        'ru': '⚡ Плазма: {amount}',
+        'en': 'Plasma: {amount}',
+        'ru': 'Плазма: {amount}',
     },
     'hud.hp': {
         'en': 'HP: {current} / {max}',

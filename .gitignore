@@ -232,6 +232,13 @@ sounds/*.ogg
 settings.json
 SOUNDS_GUIDE.txt
 
+# Node (для генерации иконок lucide → assets/icons)
+node_modules/
+
+# Исходники npm-пакета lucide: иконки-PNG уже лежат в assets/icons,
+# 100+ МБ SVG-источников в репозиторий не нужны.
+assets/lucide/
+
 # Legacy: конфиги раньше лежали в корне проекта (теперь — в папке ОС)
 data/
 saves/

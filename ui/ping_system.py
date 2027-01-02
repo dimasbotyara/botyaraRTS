@@ -5,6 +5,7 @@ botyaraRTS - ui/ping_system.py
 import pygame
 import math
 from settings import *
+from ui.icons import get_icon
 
 
 class PingSystem:
@@ -13,9 +14,9 @@ class PingSystem:
     def __init__(self):
         self.pings = []  # [{x, y, type, timer, max_timer}, ...]
         self.ping_types = {
-            'attention': {'color': COLOR_UI_WARNING, 'text': '!'},
-            'retreat': {'color': COLOR_UI_DANGER, 'text': '←'},
-            'move': {'color': (50, 255, 50), 'text': ''},
+            'attention': {'color': COLOR_UI_WARNING, 'icon': 'alert-triangle'},
+            'retreat': {'color': COLOR_UI_DANGER, 'icon': 'arrow-left'},
+            'move': {'color': (50, 255, 50), 'icon': 'crosshair'},
         }
 
     def add_ping(self, world_x, world_y, ping_type='attention'):
@@ -27,7 +28,7 @@ class PingSystem:
             'y': world_y,
             'type': ping_type,
             'color': info['color'],
-            'text': info['text'],
+            'icon': info['icon'],
             'timer': timer,
             'max_timer': timer,
         })
@@ -51,6 +52,12 @@ class PingSystem:
                 pygame.draw.circle(surface, color, (int(sx), int(sy)), radius, 2)
                 inner_r = max(3, int(radius * 0.3))
                 pygame.draw.circle(surface, color, (int(sx), int(sy)), inner_r)
+
+                # Иконка пингового типа в центре
+                icon = get_icon(ping.get('icon', 'crosshair'), 16, color)
+                if icon is not None:
+                    surface.blit(icon, (int(sx) - icon.get_width() // 2,
+                                        int(sy) - icon.get_height() // 2))
 
     def render_on_minimap(self, minimap):
         """Передать пинги на миникарту."""

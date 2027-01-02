@@ -6,6 +6,7 @@ import pygame
 import math
 from entities.entity import Entity
 from settings import *
+from ui.icons import get_icon
 
 
 class Building(Entity):
@@ -425,13 +426,18 @@ class Building(Entity):
             inner = screen_rect.inflate(-4, -4)
             pygame.draw.rect(surface, self.color, inner)
 
-            # Иконка категории
+            # Иконка категории на готовом здании
             icon_map = {
-                'economy': '🏠',
-                'production': '⚔',
-                'research': '🔬',
-                'defense': '🛡',
+                'economy': 'home',
+                'production': 'swords',
+                'research': 'flask-conical',
+                'defense': 'shield',
             }
+            cat_icon = get_icon(icon_map.get(self.category, 'layout'),
+                                max(8, int(10 * camera.zoom)), (230, 235, 240))
+            if cat_icon is not None:
+                surface.blit(cat_icon, (screen_rect.centerx - cat_icon.get_width() // 2,
+                                        screen_rect.bottom - cat_icon.get_height() - 2))
 
         # Рамка выделения
         if self.selected:

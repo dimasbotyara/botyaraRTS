@@ -6,6 +6,7 @@ import pygame
 import time
 from settings import *
 from ui.font_utils import SmartFont
+from ui.icons import get_icon
 
 
 class ChatSystem:
@@ -83,13 +84,19 @@ class ChatSystem:
                 alpha = max(0, (self.display_duration - age) / 2)
 
             mode_color = (100, 200, 255) if msg['mode'] == 'allies' else (255, 255, 100)
-            prefix = "[ALLY] " if msg['mode'] == 'allies' else "[ALL] "
-            text = self.font.render(
-                f"{prefix}{msg['sender']}: {msg['text']}", True, mode_color
-            )
+            mode_icon = get_icon('users' if msg['mode'] == 'allies' else 'globe',
+                                 14, mode_color)
+            if mode_icon is not None and alpha < 1.0:
+                mode_icon = mode_icon.copy()
+                mode_icon.set_alpha(int(255 * alpha))
+            label = f"{msg['sender']}: {msg['text']}"
+            text = self.font.render(label, True, mode_color)
             if alpha < 1.0:
                 text.set_alpha(int(255 * alpha))
-            surface.blit(text, (x, y))
+            icon_w = mode_icon.get_width() + 4 if mode_icon else 0
+            if mode_icon:
+                surface.blit(mode_icon, (x, y + (self.font.get_height() - mode_icon.get_height()) // 2))
+            surface.blit(text, (x + icon_w, y))
             y += 18
 
         # Поле ввода
@@ -99,14 +106,21 @@ class ChatSystem:
             pygame.draw.rect(surface, (0, 0, 0, 180), bar_rect)
             pygame.draw.rect(surface, COLOR_UI_ACCENT, bar_rect, 1)
 
-            mode_str = "[ALLY]" if self.chat_mode == 'allies' else "[ALL]"
             mode_color = (100, 200, 255) if self.chat_mode == 'allies' else (255, 255, 100)
-            mode_text = self.font.render(mode_str, True, mode_color)
-            surface.blit(mode_text, (x + 4, input_y + 3))
+            mode_icon = get_icon('users' if self.chat_mode == 'allies' else 'globe',
+                                 14, mode_color)
+            if mode_icon:
+                surface.blit(mode_icon, (x + 4, input_y + 5))
+            mode_offset = (mode_icon.get_width() + 6) if mode_icon else 0
 
-            cursor = "│" if int(time.time() * 2) % 2 == 0 else ""
-            input_surf = self.font.render(self.input_text + cursor, True, COLOR_UI_TEXT)
-            surface.blit(input_surf, (x + mode_text.get_width() + 8, input_y + 3))
+            cursor_on = int(time.time() * 2) % 2 == 0
+            input_surf = self.font.render(self.input_text, True, COLOR_UI_TEXT)
+            surface.blit(input_surf, (x + 4 + mode_offset, input_y + 3))
+            # Курсор — тонкая вертикальная полоска (не эмодзи)
+            if cursor_on:
+                cx = x + 4 + mode_offset + input_surf.get_width() + 2
+                pygame.draw.line(surface, COLOR_UI_ACCENT,
+                                 (cx, input_y + 4), (cx, input_y + bar_rect.height - 5), 2)
 
             hint = self.font.render("Tab to switch mode | Enter to send", True, COLOR_UI_TEXT_DIM)
             surface.blit(hint, (x, input_y - 16))
